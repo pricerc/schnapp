@@ -28,6 +28,7 @@ namespace Schnapp.Client.Windows.Forms
             this.QuitItem = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStripSeparator2 = new System.Windows.Forms.ToolStripSeparator();
             this.ViewCacheButton = new System.Windows.Forms.ToolStripMenuItem();
+            this.ViewServerItem = new System.Windows.Forms.ToolStripMenuItem();
             this.UploadsPauseItem = new System.Windows.Forms.ToolStripMenuItem();
             this.PushItem = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStripSeparator3 = new System.Windows.Forms.ToolStripSeparator();
@@ -44,6 +45,9 @@ namespace Schnapp.Client.Windows.Forms
             this.toolStripSeparator7 = new System.Windows.Forms.ToolStripSeparator();
             this.PauseCaptureItem = new System.Windows.Forms.ToolStripMenuItem();
             this.CaptureNowItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.AboutItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.toolStripSeparator8 = new System.Windows.Forms.ToolStripSeparator();
+            this.JournalFooterItem = new System.Windows.Forms.ToolStripMenuItem();
             this.TrayMenu.SuspendLayout();
             this.SuspendLayout();
             // 
@@ -66,6 +70,7 @@ namespace Schnapp.Client.Windows.Forms
             this.QuitItem,
             this.toolStripSeparator2,
             this.ViewCacheButton,
+            this.ViewServerItem,
             this.UploadsPauseItem,
             this.PushItem,
             this.toolStripSeparator3,
@@ -80,7 +85,10 @@ namespace Schnapp.Client.Windows.Forms
             this.JournalTargetItem,
             this.toolStripSeparator7,
             this.PauseCaptureItem,
-            this.CaptureNowItem});
+            this.CaptureNowItem,
+            this.AboutItem,
+            this.toolStripSeparator8,
+            this.JournalFooterItem});
             this.TrayMenu.Name = "TrayMenu";
             this.TrayMenu.Size = new System.Drawing.Size(156, 414);
             // 
@@ -135,6 +143,13 @@ namespace Schnapp.Client.Windows.Forms
             this.ViewCacheButton.Size = new System.Drawing.Size(155, 22);
             this.ViewCacheButton.Text = "View ...";
             this.ViewCacheButton.Click += new System.EventHandler(this.ViewCache_Click);
+            // 
+            // ViewServerItem
+            // 
+            this.ViewServerItem.Name = "ViewServerItem";
+            this.ViewServerItem.Size = new System.Drawing.Size(155, 22);
+            this.ViewServerItem.Text = "View Server…";
+            this.ViewServerItem.Click += new System.EventHandler(this.ViewServerItem_Click);
             // 
             // UploadsPauseItem
             // 
@@ -201,7 +216,7 @@ namespace Schnapp.Client.Windows.Forms
             // 
             this.OpenMainItem.Name = "OpenMainItem";
             this.OpenMainItem.Size = new System.Drawing.Size(155, 22);
-            this.OpenMainItem.Text = "Journal target…";
+            this.OpenMainItem.Text = "Select task…";
             this.OpenMainItem.Click += new System.EventHandler(this.OpenMainItem_Click);
             // 
             // JournalTargetItem
@@ -238,6 +253,25 @@ namespace Schnapp.Client.Windows.Forms
             this.CaptureNowItem.Text = "Capture now";
             this.CaptureNowItem.Click += new System.EventHandler(this.CaptureNowItem_Click);
             // 
+            // AboutItem
+            // 
+            this.AboutItem.Name = "AboutItem";
+            this.AboutItem.Size = new System.Drawing.Size(155, 22);
+            this.AboutItem.Text = "About…";
+            this.AboutItem.Click += new System.EventHandler(this.AboutItem_Click);
+            // 
+            // toolStripSeparator8
+            // 
+            this.toolStripSeparator8.Name = "toolStripSeparator8";
+            this.toolStripSeparator8.Size = new System.Drawing.Size(152, 6);
+            // 
+            // JournalFooterItem
+            // 
+            this.JournalFooterItem.Enabled = false;
+            this.JournalFooterItem.Name = "JournalFooterItem";
+            this.JournalFooterItem.Size = new System.Drawing.Size(155, 22);
+            this.JournalFooterItem.Text = "(none)";
+            // 
             // TrayShellForm
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
@@ -262,6 +296,7 @@ namespace Schnapp.Client.Windows.Forms
         private System.Windows.Forms.ToolStripMenuItem QuitItem;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator2;
         private System.Windows.Forms.ToolStripMenuItem ViewCacheButton;
+        private System.Windows.Forms.ToolStripMenuItem ViewServerItem;
         private System.Windows.Forms.ToolStripMenuItem UploadsPauseItem;
         private System.Windows.Forms.ToolStripMenuItem PushItem;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator3;
@@ -278,5 +313,8 @@ namespace Schnapp.Client.Windows.Forms
         private System.Windows.Forms.ToolStripMenuItem JournalNoneItem;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator7;
         private System.Windows.Forms.ToolStripMenuItem CaptureNowItem;
+        private System.Windows.Forms.ToolStripMenuItem AboutItem;
+        private System.Windows.Forms.ToolStripSeparator toolStripSeparator8;
+        private System.Windows.Forms.ToolStripMenuItem JournalFooterItem;
     }
 }

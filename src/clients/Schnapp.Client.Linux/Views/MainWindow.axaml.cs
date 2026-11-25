@@ -262,7 +262,7 @@ public partial class MainWindow : Window
         ActiveTimeText.Text = $"Started {open.StartUtc.ToLocalTime():t} · {elapsed:hh\\:mm\\:ss}";
     }
 
-    private void OnMruSelected(object? sender, SelectionChangedEventArgs e)
+    private async void OnMruSelected(object? sender, SelectionChangedEventArgs e)
     {
         if (_suppressMru || MruBox.SelectedIndex < 0 || MruBox.SelectedIndex >= _mruItems.Count)
         {
@@ -272,6 +272,19 @@ public partial class MainWindow : Window
 
         var item = _mruItems[MruBox.SelectedIndex];
         var names = _journal.NamesFor(item.Target);
+        var resolved = await NotesTagsPromptWindow.ResolveAsync(
+            this, _journal, names.Customer, names.Project, names.Task, NotesBox.Text, TagsBox.Text);
+        if (resolved == null)
+        {
+            _suppressMru = true;
+            MruBox.SelectedIndex = -1;
+            _suppressMru = false;
+            SetStatus("Cancelled.");
+            return;
+        }
+
+        NotesBox.Text = resolved.Value.Notes ?? "";
+        TagsBox.Text = resolved.Value.Tags ?? "";
         _suppressCascade = true;
         try
         {
@@ -304,10 +317,23 @@ public partial class MainWindow : Window
     {
         try
         {
+            var customer = GetComboText(CustomerBox);
+            var project = GetComboText(ProjectBox);
+            var task = GetComboText(TaskBox);
+            var resolved = await NotesTagsPromptWindow.ResolveAsync(
+                this, _journal, customer, project, task, NotesBox.Text, TagsBox.Text);
+            if (resolved == null)
+            {
+                SetStatus("Cancelled.");
+                return;
+            }
+
+            NotesBox.Text = resolved.Value.Notes ?? "";
+            TagsBox.Text = resolved.Value.Tags ?? "";
             var msg = await _journal.ApplyFromNamesAsync(
-                GetComboText(CustomerBox),
-                GetComboText(ProjectBox),
-                GetComboText(TaskBox),
+                customer,
+                project,
+                task,
                 NotesBox.Text,
                 TagsBox.Text);
             BindFromSession();

@@ -1,0 +1,20 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Schnapp.Client.Linux.Views.NotesTagsPromptWindow"
+        Title="Notes and tags"
+        Width="440"
+        MinWidth="360"
+        SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="16" Spacing="14">
+    <TextBlock Text="The journal target is changing. Keep the current notes and tags, or clear them?"
+               TextWrapping="Wrap"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+      <Button Content="Keep" MinWidth="72" IsDefault="True" Click="OnKeep"/>
+      <Button Content="Clear" MinWidth="72" Click="OnClearNotes"/>
+      <Button Content="Cancel" MinWidth="72" IsCancel="True" Click="OnCancel"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

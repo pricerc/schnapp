@@ -155,26 +155,38 @@ public sealed class JournalQuickMenu
 
     public async Task OnCustomerNoneAsync()
     {
+        var snap = SnapshotPending();
         _pendingCustomer = null;
         // Customer drives the cascade — clear dependents so we never keep a stale project/task.
         _pendingProject = null;
         _pendingTask = null;
         RebuildDependentListMenus();
-        await ApplyPendingAsync();
+        if (!await ApplyPendingAsync())
+        {
+            RestorePending(snap);
+        }
     }
 
     public async Task OnProjectNoneAsync()
     {
+        var snap = SnapshotPending();
         _pendingProject = null;
         _pendingTask = null;
         RebuildDependentListMenus();
-        await ApplyPendingAsync();
+        if (!await ApplyPendingAsync())
+        {
+            RestorePending(snap);
+        }
     }
 
     public async Task OnTaskNoneAsync()
     {
+        var snap = SnapshotPending();
         _pendingTask = null;
-        await ApplyPendingAsync();
+        if (!await ApplyPendingAsync())
+        {
+            RestorePending(snap);
+        }
     }
 
     public async Task OnCustomerAddAsync() => await AddListValueAsync("Customer", v =>
@@ -256,9 +268,13 @@ public sealed class JournalQuickMenu
         }
 
 
+        var snap = SnapshotPending();
         set(name.Trim());
         RebuildDependentListMenus();
-        await ApplyPendingAsync();
+        if (!await ApplyPendingAsync())
+        {
+            RestorePending(snap);
+        }
     }
 
     private void RebuildMru()
@@ -300,7 +316,7 @@ public sealed class JournalQuickMenu
         }
 
 
-        root.Header = HeaderWithValue(label, get());
+        root.Header = HeaderWithCode(label, get(), items);
 
         // Keep first 3 static entries: (none), Add new…, separator
         const int staticCount = 3;
@@ -320,6 +336,7 @@ public sealed class JournalQuickMenu
             var captured = name;
             item.Click += async (_, _) =>
             {
+                var snap = SnapshotPending();
                 set(captured);
                 // Always cascade-clear: new customer resets project+task; new project resets task.
                 // (Keeping a same-named project under a different customer caused invalid C/P/T triples.)
@@ -334,8 +351,10 @@ public sealed class JournalQuickMenu
                 }
 
                 RebuildDependentListMenus();
-                root.Header = HeaderWithValue(label, captured);
-                await ApplyPendingAsync();
+                if (!await ApplyPendingAsync())
+                {
+                    RestorePending(snap);
+                }
             };
             menu.Items.Add(item);
         }
@@ -356,16 +375,30 @@ public sealed class JournalQuickMenu
 
     private void UpdateStaticHeaders()
     {
-        _customerRoot?.Header = HeaderWithValue("Customer", _pendingCustomer);
+        if (_customerRoot != null)
+        {
+            _customerRoot.Header = HeaderWithCode("Customer", _pendingCustomer, _journal.Customers);
+        }
 
-        _projectRoot?.Header = HeaderWithValue("Project", _pendingProject);
+        if (_projectRoot != null)
+        {
+            _projectRoot.Header = HeaderWithCode("Project", _pendingProject, _journal.ProjectsFor(_pendingCustomer));
+        }
 
-        _taskRoot?.Header = HeaderWithValue("Task", _pendingTask);
+        if (_taskRoot != null)
+        {
+            _taskRoot.Header = HeaderWithCode("Task", _pendingTask, _journal.TasksFor(_pendingCustomer, _pendingProject));
+        }
 
-        _notesItem?.Header = HeaderWithValue("Note", _pendingNotes);
+        if (_notesItem != null)
+        {
+            _notesItem.Header = "Note";
+        }
 
-        _tagsItem?.Header = HeaderWithValue("Tags", _pendingTags);
-
+        if (_tagsItem != null)
+        {
+            _tagsItem.Header = "Tags";
+        }
     }
 
     private void SyncPendingFromOpen()
@@ -392,20 +425,49 @@ public sealed class JournalQuickMenu
         _pendingTask = string.IsNullOrEmpty(names.Task) ? null : names.Task;
     }
 
-    private static string HeaderWithValue(string label, string? value) =>
-        string.IsNullOrWhiteSpace(value) ? label : $"{label}: {Trim(value!, 28)}";
+    /// <summary>Windows tray style: <c>Label (CODE)</c>, or just the label when the code is blank.</summary>
+    private static string HeaderWithCode(string label, string? name, IReadOnlyList<ListItemResponse> items)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return label;
+        }
 
-    private static string Trim(string s, int max) =>
-        s.Length <= max ? s : s[..(max - 1)] + "…";
+        var code = items.FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase))?.Code;
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return label;
+        }
+
+        return label + " (" + code.Trim() + ")";
+    }
+
+    private (string? Customer, string? Project, string? Task) SnapshotPending() =>
+        (_pendingCustomer, _pendingProject, _pendingTask);
+
+    private void RestorePending((string? Customer, string? Project, string? Task) snap)
+    {
+        _pendingCustomer = snap.Customer;
+        _pendingProject = snap.Project;
+        _pendingTask = snap.Task;
+        RebuildDependentListMenus();
+    }
 
     private async Task ApplyMruAsync(JournalTargetResponse target)
     {
+        var snap = SnapshotPending();
         try
         {
             var names = _journal.NamesFor(target);
             _pendingCustomer = string.IsNullOrEmpty(names.Customer) ? null : names.Customer;
             _pendingProject = string.IsNullOrEmpty(names.Project) ? null : names.Project;
             _pendingTask = string.IsNullOrEmpty(names.Task) ? null : names.Task;
+            if (!await ConfirmNotesTagsAsync())
+            {
+                RestorePending(snap);
+                return;
+            }
+
             var msg = await _journal.ApplyMruAsync(target, _pendingNotes, _pendingTags);
             _reportStatus(msg);
             UpdateStaticHeaders();
@@ -416,8 +478,14 @@ public sealed class JournalQuickMenu
         }
     }
 
-    private async Task ApplyPendingAsync()
+    /// <returns>False when the user cancels, so the caller can restore the previous target.</returns>
+    private async Task<bool> ApplyPendingAsync()
     {
+        if (!await ConfirmNotesTagsAsync())
+        {
+            return false;
+        }
+
         try
         {
             var msg = await _journal.ApplyFromNamesAsync(
@@ -433,5 +501,32 @@ public sealed class JournalQuickMenu
         {
             _reportStatus(ex.Message);
         }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Asks whether notes and tags carry onto the pending target.
+    /// Cancel leaves notes and tags unchanged and returns false.
+    /// </summary>
+    private async Task<bool> ConfirmNotesTagsAsync()
+    {
+        var resolved = await NotesTagsPromptWindow.ResolveAsync(
+            _getOwner(),
+            _journal,
+            _pendingCustomer,
+            _pendingProject,
+            _pendingTask,
+            _pendingNotes,
+            _pendingTags);
+        if (resolved == null)
+        {
+            _reportStatus("Cancelled.");
+            return false;
+        }
+
+        _pendingNotes = resolved.Value.Notes;
+        _pendingTags = resolved.Value.Tags;
+        return true;
     }
 }

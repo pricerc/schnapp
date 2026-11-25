@@ -53,25 +53,59 @@ public sealed class JournalSessionService
         return [.. Projects.Where(p => p.CustomerId == customerId)];
     }
 
-    /// <summary>Tasks belonging to <paramref name="customerName"/>/<paramref name="projectName"/> (unfiltered where a parent isn't chosen yet).</summary>
+    /// <summary>
+    /// Tasks belonging to <paramref name="customerName"/> / <paramref name="projectName"/>.
+    /// A blank / <c>(none)</c> project is a real filter: only tasks with no project are returned.
+    /// When both parents are unset, returns the full task list for browsing.
+    /// </summary>
     public IReadOnlyList<ListItemResponse> TasksFor(string? customerName, string? projectName)
     {
         var customerId = ResolveId(Customers, customerName);
-        var projectId = ResolveId(Projects, projectName);
-        if (customerId is null && projectId is null)
+        var projectIsNone = IsNoneName(projectName);
+        var projectId = projectIsNone ? null : ResolveId(Projects, projectName);
+
+        // Nothing scoped yet — full list for browse / free type.
+        if (customerId is null && projectIsNone)
         {
             return Tasks;
         }
 
-        // Strict filter: empty is OK — never return unrelated tasks from other parents.
         return [.. Tasks.Where(t =>
-            (customerId is null || t.CustomerId == customerId) &&
-            (projectId is null || t.ProjectId == projectId))];
+        {
+            if (customerId is not null && t.CustomerId != customerId)
+            {
+                return false;
+            }
+
+            if (projectIsNone)
+            {
+                // Blank project is valid: only tasks not linked to a project.
+                return !t.ProjectId.HasValue || t.ProjectId.Value == Uuid7.Empty;
+            }
+
+            // Named project not in cache yet → no matches (strict).
+            if (projectId is null)
+            {
+                return false;
+            }
+
+            return t.ProjectId == projectId;
+        })];
+    }
+
+    private static bool IsNoneName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return true;
+        }
+
+        return string.Equals(name.Trim(), "(none)", StringComparison.OrdinalIgnoreCase);
     }
 
     private static Uuid7? ResolveId(List<ListItemResponse> items, string? name)
     {
-        if (string.IsNullOrWhiteSpace(name))
+        if (IsNoneName(name))
         {
             return null;
         }

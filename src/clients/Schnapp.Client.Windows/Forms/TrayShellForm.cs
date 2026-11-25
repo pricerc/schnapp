@@ -352,6 +352,7 @@ public partial class TrayShellForm : Form
             MenuIcons.Apply(MachinesItem, "machines");
             MenuIcons.Apply(QuitItem, "quit");
             MenuIcons.Apply(ViewCacheButton, "queue");
+            MenuIcons.Apply(ViewServerItem, "open");
             MenuIcons.Apply(UploadsPauseItem, "pause");
             MenuIcons.Apply(PushItem, "push");
             MenuIcons.Apply(NoteItem, "note");
@@ -364,6 +365,7 @@ public partial class TrayShellForm : Form
             MenuIcons.Apply(JournalNoneItem, "none");
             MenuIcons.Apply(PauseCaptureItem, "pause");
             MenuIcons.Apply(CaptureNowItem, "capture");
+            MenuIcons.Apply(AboutItem, "status");
         }
         catch (Exception ex)
         {
@@ -403,6 +405,7 @@ public partial class TrayShellForm : Form
 
         PauseCaptureItem.Text = _capture.Paused ? "Resume capture" : "Pause capture";
         MenuIcons.Apply(PauseCaptureItem, _capture.Paused ? "play" : "pause");
+        UpdateJournalFooter();
 
         UpdateQueueMenuItem();
         UpdateUploadsPauseMenuItem();
@@ -528,9 +531,20 @@ public partial class TrayShellForm : Form
             MenuIcons.Apply(item, "mru");
             item.Click += async (_, __) =>
             {
+                if (_journal == null || _capture == null)
+                {
+                    return;
+                }
+
+                var names = _journal.NamesFor(mru.Target);
+                if (!TryResolveCarryOver(names.Customer, names.Project, names.Task, out var notes, out var tags))
+                {
+                    return;
+                }
+
                 try
                 {
-                    var msg = await _journal.ApplyMruAsync(mru.Target, null, null);
+                    var msg = await _journal.ApplyMruAsync(mru.Target, notes, tags);
                     _capture.Report(TrayStatusLevel.Ok, "Journal", msg);
                 }
                 catch (Exception ex)
@@ -645,11 +659,16 @@ public partial class TrayShellForm : Form
         }
 
         var name = (sender as ToolStripMenuItem)?.Tag as string;
+        var customer = string.IsNullOrEmpty(name) ? null : name;
+        if (!TryResolveCarryOver(customer, null, null, out var notes, out var tags))
+        {
+            return;
+        }
+
         try
         {
             // Because changing customer clears project/task (cascade).
-            var msg = await _journal.ApplyFromNamesAsync(
-                string.IsNullOrEmpty(name) ? null : name, null, null, null, null);
+            var msg = await _journal.ApplyFromNamesAsync(customer, null, null, notes, tags);
             _capture.Report(TrayStatusLevel.Ok, "Journal", msg);
         }
         catch (Exception ex) { _capture.Report(TrayStatusLevel.Error, "Journal", ex.Message); }
@@ -668,12 +687,17 @@ public partial class TrayShellForm : Form
         }
 
         var name = (sender as ToolStripMenuItem)?.Tag as string;
+        var sel = GetOpenTargetSelection();
+        var project = string.IsNullOrEmpty(name) ? null : name;
+        if (!TryResolveCarryOver(sel.CustomerName, project, null, out var notes, out var tags))
+        {
+            return;
+        }
+
         try
         {
-            var sel = GetOpenTargetSelection();
             // Because changing project clears task; blank project is allowed.
-            var msg = await _journal.ApplyFromNamesAsync(
-                sel.CustomerName, string.IsNullOrEmpty(name) ? null : name, null, null, null);
+            var msg = await _journal.ApplyFromNamesAsync(sel.CustomerName, project, null, notes, tags);
             _capture.Report(TrayStatusLevel.Ok, "Journal", msg);
         }
         catch (Exception ex) { _capture.Report(TrayStatusLevel.Error, "Journal", ex.Message); }
@@ -692,11 +716,17 @@ public partial class TrayShellForm : Form
         }
 
         var name = (sender as ToolStripMenuItem)?.Tag as string;
+        var sel = GetOpenTargetSelection();
+        var task = string.IsNullOrEmpty(name) ? null : name;
+        if (!TryResolveCarryOver(sel.CustomerName, sel.ProjectName, task, out var notes, out var tags))
+        {
+            return;
+        }
+
         try
         {
-            var sel = GetOpenTargetSelection();
             var msg = await _journal.ApplyFromNamesAsync(
-                sel.CustomerName, sel.ProjectName, string.IsNullOrEmpty(name) ? null : name, null, null);
+                sel.CustomerName, sel.ProjectName, task, notes, tags);
             _capture.Report(TrayStatusLevel.Ok, "Journal", msg);
         }
         catch (Exception ex) { _capture.Report(TrayStatusLevel.Error, "Journal", ex.Message); }
@@ -715,9 +745,14 @@ public partial class TrayShellForm : Form
             return;
         }
 
+        if (!TryResolveCarryOver(name, null, null, out var notes, out var tags))
+        {
+            return;
+        }
+
         try
         {
-            var msg = await _journal.ApplyFromNamesAsync(name, null, null, null, null);
+            var msg = await _journal.ApplyFromNamesAsync(name, null, null, notes, tags);
             _capture.Report(TrayStatusLevel.Ok, "Journal", msg);
         }
         catch (Exception ex) { _capture.Report(TrayStatusLevel.Error, "Journal", ex.Message); }
@@ -736,10 +771,15 @@ public partial class TrayShellForm : Form
             return;
         }
 
+        var sel = GetOpenTargetSelection();
+        if (!TryResolveCarryOver(sel.CustomerName, name, null, out var notes, out var tags))
+        {
+            return;
+        }
+
         try
         {
-            var sel = GetOpenTargetSelection();
-            var msg = await _journal.ApplyFromNamesAsync(sel.CustomerName, name, null, null, null);
+            var msg = await _journal.ApplyFromNamesAsync(sel.CustomerName, name, null, notes, tags);
             _capture.Report(TrayStatusLevel.Ok, "Journal", msg);
         }
         catch (Exception ex) { _capture.Report(TrayStatusLevel.Error, "Journal", ex.Message); }
@@ -758,13 +798,53 @@ public partial class TrayShellForm : Form
             return;
         }
 
+        var sel = GetOpenTargetSelection();
+        if (!TryResolveCarryOver(sel.CustomerName, sel.ProjectName, name, out var notes, out var tags))
+        {
+            return;
+        }
+
         try
         {
-            var sel = GetOpenTargetSelection();
-            var msg = await _journal.ApplyFromNamesAsync(sel.CustomerName, sel.ProjectName, name, null, null);
+            var msg = await _journal.ApplyFromNamesAsync(sel.CustomerName, sel.ProjectName, name, notes, tags);
             _capture.Report(TrayStatusLevel.Ok, "Journal", msg);
         }
         catch (Exception ex) { _capture.Report(TrayStatusLevel.Error, "Journal", ex.Message); }
+    }
+
+    /// <summary>
+    /// Asks whether the open journal's notes and tags carry onto <paramref name="customer"/> /
+    /// <paramref name="project"/> / <paramref name="task"/>. Cancel reports status and returns false.
+    /// </summary>
+    private bool TryResolveCarryOver(
+        string? customer,
+        string? project,
+        string? task,
+        out string? notes,
+        out string? tags)
+    {
+        notes = _journal?.OpenJournal?.Notes;
+        tags = _journal?.OpenJournal?.Tags;
+        if (_journal == null || _capture == null)
+        {
+            return false;
+        }
+
+        if (!NotesTagsPrompt.TryResolve(this, _journal, customer, project, task, ref notes, ref tags))
+        {
+            _capture.Report(TrayStatusLevel.Info, "Journal", "Cancelled.");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Disabled footer: current journal target, or "(none)".</summary>
+    private void UpdateJournalFooter()
+    {
+        var display = _journal?.CurrentTargetDisplay;
+        JournalFooterItem.Text = string.IsNullOrWhiteSpace(display) ? "(none)" : display;
+        JournalFooterItem.Enabled = false;
     }
 
     #region Static menu handlers
@@ -875,6 +955,34 @@ public partial class TrayShellForm : Form
         }
 
         _offlineQueueForm.ShowAndActivate();
+    }
+
+    /// <summary>Opens the Schnapp web UI, or the API base URL when no web URL is set.</summary>
+    private void ViewServerItem_Click(object sender, EventArgs e)
+    {
+        var url = _store.Load().BrowseUrl();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            _capture?.Report(TrayStatusLevel.Error, "Server", "Server URL is not a valid http(s) address.");
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+    }
+
+    /// <summary>Opens the About Schnapp dialog.</summary>
+    private void AboutItem_Click(object sender, EventArgs e)
+    {
+        if (_capture == null)
+        {
+            return;
+        }
+
+        using (var f = new StatusDetailForm(_capture.GetStatus()))
+        {
+            f.ShowDialog();
+        }
     }
 
     /// <summary>Toggles automatic background upload pause/resume.</summary>

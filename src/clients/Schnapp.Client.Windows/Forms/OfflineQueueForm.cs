@@ -31,6 +31,9 @@ public partial class OfflineQueueForm : Form
     private const int ThumbWidth = 96;
     private const int ThumbHeight = 64;
     private const string CaptureColumnPrefix = "CaptureColumn";
+    private const int MaxThumbCacheCount = 400;
+    private const int MaxConcurrentThumbDecodes = 3;
+    private const int VisiblePrefetchRowPadding = 4;
 
     private readonly CaptureService _capture;
     private readonly JournalSessionService? _journal;
@@ -41,6 +44,15 @@ public partial class OfflineQueueForm : Form
 
     /// <summary>Spool ids with a thumbnail decode currently in flight.</summary>
     private readonly HashSet<Uuid7> _thumbLoading = [];
+
+    /// <summary>Least-recently-used order for cached thumbnails (front = most recent).</summary>
+    private readonly LinkedList<Uuid7> _thumbLru = [];
+
+    /// <summary>Nodes for fast LRU touch/evict operations.</summary>
+    private readonly Dictionary<Uuid7, LinkedListNode<Uuid7>> _thumbLruNodes = [];
+
+    /// <summary>Limits concurrent thumbnail decode work to reduce CPU/disk contention.</summary>
+    private readonly SemaphoreSlim _thumbDecodeGate = new(MaxConcurrentThumbDecodes, MaxConcurrentThumbDecodes);
 
     /// <summary>Batch rows currently shown by the virtual grid (metadata only until thumbs load).</summary>
     private List<RowModel> _rows = [];
@@ -87,6 +99,8 @@ public partial class OfflineQueueForm : Form
         _capture = capture ?? throw new ArgumentNullException(nameof(capture));
         _journal = journal;
         InitializeComponent();
+        QueueGrid.Scroll += QueueGrid_Scroll;
+        QueueGrid.Resize += QueueGrid_Resize;
     }
 
     /// <inheritdoc />
@@ -517,6 +531,7 @@ public partial class OfflineQueueForm : Form
             QueueGrid.RowTemplate.Height = ThumbHeight + 8;
             QueueGrid.RowCount = _rows.Count;
             SummaryText.Text = model.SummaryText;
+            QueueVisibleThumbnailLoads();
             UpdateDeleteEnabled();
         }
         finally
@@ -583,8 +598,118 @@ public partial class OfflineQueueForm : Form
         {
             try { img.Dispose(); } catch { /* ignore */ }
         }
+
         _thumbCache.Clear();
         _thumbLoading.Clear();
+        _thumbLru.Clear();
+        _thumbLruNodes.Clear();
+    }
+
+    private bool IsRowNearViewport(int rowIndex)
+    {
+        if (rowIndex < 0 || _rows.Count == 0)
+        {
+            return false;
+        }
+
+        if (!TryGetVisibleRowRange(out var first, out var last))
+        {
+            return true;
+        }
+
+        first = Math.Max(0, first - VisiblePrefetchRowPadding);
+        last = Math.Min(_rows.Count - 1, last + VisiblePrefetchRowPadding);
+        return rowIndex >= first && rowIndex <= last;
+    }
+
+    private bool TryGetVisibleRowRange(out int firstRowIndex, out int lastRowIndex)
+    {
+        firstRowIndex = -1;
+        lastRowIndex = -1;
+
+        if (_rows.Count == 0 || QueueGrid.RowCount == 0 || !QueueGrid.IsHandleCreated)
+        {
+            return false;
+        }
+
+        try
+        {
+            var first = QueueGrid.FirstDisplayedScrollingRowIndex;
+            if (first < 0)
+            {
+                return false;
+            }
+
+            var displayed = Math.Max(1, QueueGrid.DisplayedRowCount(false));
+            var last = Math.Min(QueueGrid.RowCount - 1, first + displayed - 1);
+            firstRowIndex = first;
+            lastRowIndex = last;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void TouchThumbnailLru(Uuid7 id)
+    {
+        if (_thumbLruNodes.TryGetValue(id, out var node))
+        {
+            _thumbLru.Remove(node);
+            _thumbLru.AddFirst(node);
+            return;
+        }
+
+        var newNode = _thumbLru.AddFirst(id);
+        _thumbLruNodes[id] = newNode;
+    }
+
+    private void EnforceThumbnailCacheLimit()
+    {
+        while (_thumbCache.Count > MaxThumbCacheCount && _thumbLru.Last != null)
+        {
+            var id = _thumbLru.Last.Value;
+            _thumbLru.RemoveLast();
+            _thumbLruNodes.Remove(id);
+
+            if (_thumbCache.TryGetValue(id, out var img))
+            {
+                try { img.Dispose(); } catch { /* ignore */ }
+                _thumbCache.Remove(id);
+            }
+        }
+    }
+
+    private void QueueVisibleThumbnailLoads()
+    {
+        if (_rows.Count == 0 || _firstImageColumnIndex < 0 || _imageColumnCount <= 0)
+        {
+            return;
+        }
+
+        if (!TryGetVisibleRowRange(out var first, out var last))
+        {
+            return;
+        }
+
+        var start = Math.Max(0, first - VisiblePrefetchRowPadding);
+        var end = Math.Min(_rows.Count - 1, last + VisiblePrefetchRowPadding);
+
+        for (var rowIndex = start; rowIndex <= end; rowIndex++)
+        {
+            var row = _rows[rowIndex];
+            for (var i = 0; i < row.Cells.Length; i++)
+            {
+                var cell = row.Cells[i];
+                if (cell == null)
+                {
+                    continue;
+                }
+
+                _ = GetThumbnailOrStartLoad(cell, rowIndex, _firstImageColumnIndex + i);
+            }
+        }
     }
 
     /// <summary>
@@ -594,11 +719,12 @@ public partial class OfflineQueueForm : Form
     {
         if (_thumbCache.TryGetValue(cell.Id, out var cached))
         {
+            TouchThumbnailLru(cell.Id);
             return cached;
         }
 
         EnsureEmptyThumb();
-        if (_thumbLoading.Contains(cell.Id))
+        if (!IsRowNearViewport(rowIndex) || _thumbLoading.Contains(cell.Id))
         {
             return _emptyThumb!;
         }
@@ -608,13 +734,22 @@ public partial class OfflineQueueForm : Form
         var id = cell.Id;
         var status = cell.Status;
         var capture = _capture;
-        ThreadPool.QueueUserWorkItem(_ =>
+
+        _ = Task.Run(async () =>
         {
             Image? thumb = null;
             try
             {
-                var bytes = capture.Spool.ReadImageBytes(id);
-                thumb = MakeThumbnail(bytes, ThumbWidth, ThumbHeight, status);
+                await _thumbDecodeGate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    var bytes = capture.Spool.ReadImageBytes(id);
+                    thumb = MakeThumbnail(bytes, ThumbWidth, ThumbHeight, status);
+                }
+                finally
+                {
+                    _thumbDecodeGate.Release();
+                }
             }
             catch
             {
@@ -625,6 +760,7 @@ public partial class OfflineQueueForm : Form
             {
                 if (IsDisposed || gen != _viewGeneration)
                 {
+                    _thumbLoading.Remove(id);
                     try { thumb?.Dispose(); } catch { /* ignore */ }
                     return;
                 }
@@ -638,6 +774,8 @@ public partial class OfflineQueueForm : Form
                     }
 
                     _thumbCache[id] = thumb;
+                    TouchThumbnailLru(id);
+                    EnforceThumbnailCacheLimit();
                 }
 
                 if (rowIndex >= 0 && rowIndex < QueueGrid.RowCount
@@ -655,11 +793,13 @@ public partial class OfflineQueueForm : Form
                 }
                 catch
                 {
+                    _thumbLoading.Remove(id);
                     try { thumb?.Dispose(); } catch { /* ignore */ }
                 }
             }
             else
             {
+                _thumbLoading.Remove(id);
                 try { thumb?.Dispose(); } catch { /* ignore */ }
             }
         });
@@ -824,8 +964,8 @@ public partial class OfflineQueueForm : Form
                 using (var g = Graphics.FromImage(bmp))
                 {
                     g.Clear(Color.FromArgb(40, 40, 40));
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.InterpolationMode = InterpolationMode.Low;
+                    g.PixelOffsetMode = PixelOffsetMode.HighSpeed;
                     var x = (maxW - w) / 2;
                     var y = (maxH - h) / 2;
                     g.DrawImage(src, x, y, w, h);
@@ -1315,6 +1455,10 @@ public partial class OfflineQueueForm : Form
         SyncCheckboxesFromRowSelection();
         UpdateDeleteEnabled();
     }
+
+    private void QueueGrid_Scroll(object sender, ScrollEventArgs e) => QueueVisibleThumbnailLoads();
+
+    private void QueueGrid_Resize(object sender, EventArgs e) => QueueVisibleThumbnailLoads();
 
     private void PreviewFromCurrentCellOrRow()
     {

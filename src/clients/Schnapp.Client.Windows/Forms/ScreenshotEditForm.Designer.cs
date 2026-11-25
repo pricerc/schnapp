@@ -99,7 +99,7 @@ namespace Schnapp.Client.Windows.Forms
             this.NotesBox.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
             this.NotesBox.Size = new System.Drawing.Size(264, 89);
             this.NotesBox.TabIndex = 12;
-            this.NotesBox.WordWrap = false;
+            this.NotesBox.WordWrap = true;
             // 
             // ApplyButton
             // 

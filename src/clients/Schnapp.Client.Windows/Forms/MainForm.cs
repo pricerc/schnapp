@@ -257,12 +257,20 @@ public partial class MainForm : Form
     {
         try
         {
-            var msg = await _journal.ApplyFromNamesAsync(
-                NullIfNone(CustomerBox.SafeText),
-                NullIfNone(ProjectBox.SafeText),
-                NullIfNone(TaskBox.SafeText),
-                NotesBox.Text,
-                TagsBox.Text);
+            var customer = NullIfNone(CustomerBox.SafeText);
+            var project = NullIfNone(ProjectBox.SafeText);
+            var task = NullIfNone(TaskBox.SafeText);
+            string? notes = NotesBox.Text;
+            string? tags = TagsBox.Text;
+            if (!NotesTagsPrompt.TryResolve(this, _journal, customer, project, task, ref notes, ref tags))
+            {
+                StatusBar.Text = "Cancelled.";
+                return;
+            }
+
+            NotesBox.Text = notes ?? "";
+            TagsBox.Text = tags ?? "";
+            var msg = await _journal.ApplyFromNamesAsync(customer, project, task, notes, tags);
             StatusBar.Text = msg;
             RefreshUi();
         }
@@ -378,6 +386,17 @@ public partial class MainForm : Form
         {
             // Because Linux fills C/P/T from the MRU target first, then applies the session.
             var names = _journal.NamesFor(mru.Target);
+            string? notes = NotesBox.Text;
+            string? tags = TagsBox.Text;
+            if (!NotesTagsPrompt.TryResolve(this, _journal, names.Customer, names.Project, names.Task, ref notes, ref tags))
+            {
+                RefreshUi();
+                StatusBar.Text = "Cancelled.";
+                return;
+            }
+
+            NotesBox.Text = notes ?? "";
+            TagsBox.Text = tags ?? "";
             _suppressCascade = true;
             using (CustomerBox.SuspendFiltering())
             using (ProjectBox.SuspendFiltering())
@@ -395,7 +414,7 @@ public partial class MainForm : Form
                 }
             }
 
-            StatusBar.Text = await _journal.ApplyMruAsync(mru.Target, NotesBox.Text, TagsBox.Text);
+            StatusBar.Text = await _journal.ApplyMruAsync(mru.Target, notes, tags);
             RefreshUi();
         }
         catch (Exception ex)

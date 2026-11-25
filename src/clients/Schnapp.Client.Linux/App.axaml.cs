@@ -13,6 +13,7 @@ using Schnapp.Client.Linux.Services;
 using Schnapp.Client.Linux.Views;
 
 using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 
 /// <summary>
@@ -87,7 +88,8 @@ public partial class App : Application
             {
                 _pauseItem = nmi;
             }
-            else if (header.StartsWith("Recent screenshots", StringComparison.Ordinal))
+            else if (header.StartsWith("View", StringComparison.Ordinal)
+                     && !header.StartsWith("View Server", StringComparison.Ordinal))
             {
                 _queueItem = nmi;
             }
@@ -97,7 +99,7 @@ public partial class App : Application
             {
                 _uploadsPauseItem = nmi;
             }
-            else if (header.StartsWith("Journal:", StringComparison.Ordinal))
+            else if (header == "(none)" && !nmi.IsEnabled)
             {
                 _currentTargetItem = nmi;
             }
@@ -142,13 +144,20 @@ public partial class App : Application
             {
                 MenuIcons.Apply(nmi, "quit");
             }
-            else if (h.StartsWith("Push", StringComparison.Ordinal))
+            else if (h.StartsWith("Start Sync", StringComparison.Ordinal) || h.StartsWith("Push", StringComparison.Ordinal))
             {
                 MenuIcons.Apply(nmi, "push");
             }
-            else if (h.StartsWith("Open Main", StringComparison.Ordinal) || h.StartsWith("Open…", StringComparison.Ordinal))
+            else if (h.StartsWith("Select task", StringComparison.Ordinal)
+                     || h.StartsWith("Open Main", StringComparison.Ordinal)
+                     || h.StartsWith("Open…", StringComparison.Ordinal)
+                     || h.StartsWith("View Server", StringComparison.Ordinal))
             {
                 MenuIcons.Apply(nmi, "open");
+            }
+            else if (h.StartsWith("About", StringComparison.Ordinal))
+            {
+                MenuIcons.Apply(nmi, "status");
             }
             else if (h.StartsWith("Capture now", StringComparison.Ordinal))
             {
@@ -365,6 +374,36 @@ public partial class App : Application
 
     private void OnOpenClick(object? sender, EventArgs e) => ShowMainWindow();
 
+    private async void OnStartSyncClick(object? sender, EventArgs e)
+    {
+        if (_capture != null)
+        {
+            await _capture.PushSpoolAsync();
+        }
+
+        RefreshStatus();
+    }
+
+    private void OnViewServerClick(object? sender, EventArgs e)
+    {
+        var url = _store.Load().BrowseUrl();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            _capture?.Report(TrayStatusLevel.Error, "Server", "Server URL is not a valid http(s) address.");
+            RefreshStatus();
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+    }
+
+    private async void OnAboutClick(object? sender, EventArgs e)
+    {
+        var w = new AboutWindow();
+        await w.ShowDialog(GetOwner());
+    }
+
     private DateTime _lastCaptureNowClickUtc = DateTime.MinValue;
     private readonly TimeSpan _captureNowMinInterval = TimeSpan.FromSeconds(1);
 
@@ -480,7 +519,7 @@ public partial class App : Application
         }
 
         var display = _journal?.CurrentTargetDisplay;
-        _currentTargetItem.Header = "Journal: " + (display ?? "(none)");
+        _currentTargetItem.Header = string.IsNullOrWhiteSpace(display) ? "(none)" : display;
     }
 
     private async void OnJournalCustomerNone(object? sender, EventArgs e)
@@ -674,8 +713,7 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Enables the recent-screenshots menu item whenever there are pending (not-yet-uploaded)
-    /// or cached (already-uploaded, kept locally) items, and shows the total count.
+    /// Enables View when pending or cached spool items exist, and shows the same count text as Windows.
     /// </summary>
     private void UpdateQueueMenuItem()
     {
@@ -686,8 +724,8 @@ public partial class App : Application
 
         var status = _capture?.Spool.GetStatus();
         var total = (status?.PendingCount ?? 0) + (status?.UploadedCount ?? 0);
-        var pendingSuffix = status is { PendingCount: > 0 } ? $", {status.PendingCount} pending" : "";
-        _queueItem.Header = total == 0 ? "Recent screenshots (0)" : $"Recent screenshots ({total}{pendingSuffix})…";
+        var pendingSuffix = status is { PendingCount: > 0 } ? $" , {status.PendingCount} pending" : "";
+        _queueItem.Header = total == 0 ? "View ..." : $"View ({total}{pendingSuffix})…";
         _queueItem.IsEnabled = total > 0;
     }
 

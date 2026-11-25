@@ -10,6 +10,24 @@ public sealed class ClientSettings
     /// <summary>API base URL, e.g. <c>http://127.0.0.1:5080</c>.</summary>
     public string ApiBaseUrl { get; set; } = "http://127.0.0.1:5080";
 
+    /// <summary>
+    /// Browser URL for the Schnapp web UI. When empty, <see cref="BrowseUrl"/> uses <see cref="ApiBaseUrl"/>.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? WebUrl { get; set; }
+
+    /// <summary>Address opened by the tray "View Server…" item.</summary>
+    public string BrowseUrl()
+    {
+        var web = (WebUrl ?? "").Trim();
+        if (web.Length > 0)
+        {
+            return web;
+        }
+
+        return (ApiBaseUrl ?? "").Trim();
+    }
+
     /// <summary>Last login identity (email, code, or name).</summary>
     public string? LoginIdentity { get; set; }
 

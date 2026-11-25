@@ -3,6 +3,9 @@
   "WorkspaceRootPath": "C:\\Projects\\schnapp\\src\\clients\\",
   "Documents": [
     {
+      "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|C:\\Users\\Ryan\\AppData\\Local\\Temp\\VSProjectConfigWarningLog_b6d6d10e-956f-4912-9a97-a8e9afb622c6.txt||{8B382828-6202-11D1-8870-0000F87579D2}"
+    },
+    {
       "AbsoluteMoniker": "D:0:0:{E0D416CD-E46D-6FB6-1284-D75F79D7938F}|..\\servers\\Schnapp.Data\\Schnapp.Data.csproj|c:\\projects\\schnapp\\src\\servers\\schnapp.data\\repositories\\listrepository.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
     },
     {
@@ -25,9 +28,6 @@
     },
     {
       "AbsoluteMoniker": "D:0:0:{E0D416CD-E46D-6FB6-1284-D75F79D7938F}|..\\servers\\Schnapp.Data\\Schnapp.Data.csproj|c:\\projects\\schnapp\\src\\servers\\schnapp.data\\schnapp.data.csproj||{FA3CD31E-987B-443A-9B81-186104E8DAC1}|"
-    },
-    {
-      "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|C:\\Users\\Ryan\\AppData\\Local\\Temp\\VSProjectConfigWarningLog_b6d6d10e-956f-4912-9a97-a8e9afb622c6.txt||{8B382828-6202-11D1-8870-0000F87579D2}"
     },
     {
       "AbsoluteMoniker": "D:0:0:{E0D416CD-E46D-6FB6-1284-D75F79D7938F}|..\\servers\\Schnapp.Data\\Schnapp.Data.csproj|c:\\projects\\schnapp\\src\\servers\\schnapp.data\\repositories\\journalrepository.cs||{A6C744A8-0E4A-4FC6-886A-064283054674}"
@@ -57,7 +57,7 @@
       "DocumentGroups": [
         {
           "DockedWidth": 200,
-          "SelectedChildIndex": 12,
+          "SelectedChildIndex": 19,
           "Children": [
             {
               "$type": "Bookmark",
@@ -97,7 +97,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 1,
+              "DocumentIndex": 2,
               "Title": "Schnapp.Domain",
               "DocumentMoniker": "C:\\Projects\\schnapp\\src\\servers\\Schnapp.Domain\\Schnapp.Domain.csproj",
               "RelativeDocumentMoniker": "..\\servers\\Schnapp.Domain\\Schnapp.Domain.csproj",
@@ -110,7 +110,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 2,
+              "DocumentIndex": 3,
               "Title": "ScreenshotEditForm.cs",
               "DocumentMoniker": "C:\\Projects\\schnapp\\src\\clients\\Schnapp.Client.Windows\\Forms\\ScreenshotEditForm.cs",
               "RelativeDocumentMoniker": "Schnapp.Client.Windows\\Forms\\ScreenshotEditForm.cs",
@@ -123,7 +123,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 3,
+              "DocumentIndex": 4,
               "Title": "TrayShellForm.cs",
               "DocumentMoniker": "C:\\Projects\\schnapp\\src\\clients\\Schnapp.Client.Windows\\Forms\\TrayShellForm.cs",
               "RelativeDocumentMoniker": "Schnapp.Client.Windows\\Forms\\TrayShellForm.cs",
@@ -136,20 +136,20 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 0,
+              "DocumentIndex": 1,
               "Title": "ListRepository.cs",
               "DocumentMoniker": "C:\\Projects\\schnapp\\src\\servers\\Schnapp.Data\\Repositories\\ListRepository.cs",
               "RelativeDocumentMoniker": "..\\servers\\Schnapp.Data\\Repositories\\ListRepository.cs",
               "ToolTip": "C:\\Projects\\schnapp\\src\\servers\\Schnapp.Data\\Repositories\\ListRepository.cs",
               "RelativeToolTip": "..\\servers\\Schnapp.Data\\Repositories\\ListRepository.cs",
-              "ViewState": "AgIAAAAAAAAAAAAAAAAAAE0BAAAnAAAAAAAAAA==",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAAAcAAAAeAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
               "WhenOpened": "2026-10-27T05:43:59.744Z",
               "EditorCaption": ""
             },
             {
               "$type": "Document",
-              "DocumentIndex": 5,
+              "DocumentIndex": 6,
               "Title": "Schnapp.Data",
               "DocumentMoniker": "C:\\Projects\\schnapp\\src\\servers\\Schnapp.Data\\Schnapp.Data.csproj",
               "RelativeDocumentMoniker": "..\\servers\\Schnapp.Data\\Schnapp.Data.csproj",
@@ -161,7 +161,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 6,
+              "DocumentIndex": 7,
               "Title": "Schnapp.Data",
               "DocumentMoniker": "C:\\Projects\\schnapp\\src\\servers\\Schnapp.Data\\Schnapp.Data.csproj",
               "RelativeDocumentMoniker": "..\\servers\\Schnapp.Data\\Schnapp.Data.csproj",
@@ -187,7 +187,7 @@
             },
             {
               "$type": "Document",
-              "DocumentIndex": 4,
+              "DocumentIndex": 5,
               "Title": "Program.cs",
               "DocumentMoniker": "C:\\Projects\\schnapp\\src\\clients\\Schnapp.Client.Cli\\Program.cs",
               "RelativeDocumentMoniker": "Schnapp.Client.Cli\\Program.cs",
@@ -226,6 +226,19 @@
             },
             {
               "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "VSProjectConfigWarningLog_b6d6d10e-956f-4912-9a97-a8e9afb622c6.txt",
+              "DocumentMoniker": "C:\\Users\\Ryan\\AppData\\Local\\Temp\\VSProjectConfigWarningLog_b6d6d10e-956f-4912-9a97-a8e9afb622c6.txt",
+              "RelativeDocumentMoniker": "..\\..\\..\\..\\Users\\Ryan\\AppData\\Local\\Temp\\VSProjectConfigWarningLog_b6d6d10e-956f-4912-9a97-a8e9afb622c6.txt",
+              "ToolTip": "C:\\Users\\Ryan\\AppData\\Local\\Temp\\VSProjectConfigWarningLog_b6d6d10e-956f-4912-9a97-a8e9afb622c6.txt",
+              "RelativeToolTip": "..\\..\\..\\..\\Users\\Ryan\\AppData\\Local\\Temp\\VSProjectConfigWarningLog_b6d6d10e-956f-4912-9a97-a8e9afb622c6.txt",
+              "ViewState": "AgIAAGkAAAAAAAAAAAAAADEAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.003109|",
+              "WhenOpened": "2026-10-27T05:37:07.718Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
               "DocumentIndex": 11,
               "Title": "Customer.cs",
               "DocumentMoniker": "C:\\Projects\\schnapp\\src\\servers\\Schnapp.Domain\\Entities\\Customer.cs",
@@ -248,19 +261,6 @@
               "ViewState": "AgIAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAA==",
               "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000738|",
               "WhenOpened": "2026-10-27T05:38:44.023Z",
-              "EditorCaption": ""
-            },
-            {
-              "$type": "Document",
-              "DocumentIndex": 7,
-              "Title": "VSProjectConfigWarningLog_b6d6d10e-956f-4912-9a97-a8e9afb622c6.txt",
-              "DocumentMoniker": "C:\\Users\\Ryan\\AppData\\Local\\Temp\\VSProjectConfigWarningLog_b6d6d10e-956f-4912-9a97-a8e9afb622c6.txt",
-              "RelativeDocumentMoniker": "..\\..\\..\\..\\Users\\Ryan\\AppData\\Local\\Temp\\VSProjectConfigWarningLog_b6d6d10e-956f-4912-9a97-a8e9afb622c6.txt",
-              "ToolTip": "C:\\Users\\Ryan\\AppData\\Local\\Temp\\VSProjectConfigWarningLog_b6d6d10e-956f-4912-9a97-a8e9afb622c6.txt",
-              "RelativeToolTip": "..\\..\\..\\..\\Users\\Ryan\\AppData\\Local\\Temp\\VSProjectConfigWarningLog_b6d6d10e-956f-4912-9a97-a8e9afb622c6.txt",
-              "ViewState": "AgIAAAMAAAAAAAAAAAAAADEAAAAAAAAAAAAAAA==",
-              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.003109|",
-              "WhenOpened": "2026-10-27T05:37:07.718Z",
               "EditorCaption": ""
             },
             {

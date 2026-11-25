@@ -24,17 +24,13 @@
             <NativeMenuItem Header="Login…" Click="OnLoginClick"/>
             <NativeMenuItem Header="Settings…" Click="OnSettingsClick"/>
             <NativeMenuItem Header="Machines…" Click="OnMachinesClick"/>
-            <NativeMenuItemSeparator/>
-
             <NativeMenuItem Header="Quit" Click="OnQuitClick"/>
             <NativeMenuItemSeparator/>
 
-            <NativeMenuItem Header="Recent screenshots (0)" IsEnabled="False" Click="OnQueueClick"/>
+            <NativeMenuItem Header="View ..." IsEnabled="False" Click="OnQueueClick"/>
+            <NativeMenuItem Header="View Server…" Click="OnViewServerClick"/>
             <NativeMenuItem Header="Pause uploads" Click="OnUploadsPauseToggleClick"/>
-            <NativeMenuItemSeparator/>
-
-            <NativeMenuItem Header="Pause capture" Click="OnStopStartClick"/>
-            <NativeMenuItem Header="Open Main Window…" Click="OnOpenClick"/>
+            <NativeMenuItem Header="Start Sync" Click="OnStartSyncClick"/>
             <NativeMenuItemSeparator/>
 
             <NativeMenuItem Header="Note" Click="OnJournalNoteClick"/>
@@ -65,6 +61,7 @@
 
             <NativeMenuItemSeparator/>
 
+            <NativeMenuItem Header="Select task…" Click="OnOpenClick"/>
             <!-- MRU only (None + recent targets filled in code-behind). -->
             <NativeMenuItem Header="Journal target">
               <NativeMenu>
@@ -73,9 +70,11 @@
             </NativeMenuItem>
 
             <NativeMenuItemSeparator/>
+            <NativeMenuItem Header="Pause capture" Click="OnStopStartClick"/>
             <NativeMenuItem Header="Capture now" Click="OnCaptureNowClick"/>
+            <NativeMenuItem Header="About…" Click="OnAboutClick"/>
             <NativeMenuItemSeparator/>
-            <NativeMenuItem Header="Journal: (none)" IsEnabled="False"/>
+            <NativeMenuItem Header="(none)" IsEnabled="False"/>
 
           </NativeMenu>
         </TrayIcon.Menu>
