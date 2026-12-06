@@ -957,7 +957,7 @@ public partial class TrayShellForm : Form
         _offlineQueueForm.ShowAndActivate();
     }
 
-    /// <summary>Opens the Schnapp web UI, or the API base URL when no web URL is set.</summary>
+    /// <summary>Opens the Schnapp web UI in the browser.</summary>
     private void ViewServerItem_Click(object sender, EventArgs e)
     {
         var url = _store.Load().BrowseUrl();

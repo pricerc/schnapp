@@ -39,7 +39,7 @@ public sealed class TimeSummaryFilterQuery
             parts.Add(onName + "=true");
             if (!string.IsNullOrWhiteSpace(value))
             {
-                parts.Add(valueName + "=" + Uri.EscapeDataString(value.Trim()));
+                parts.Add(valueName + "=" + Uri.EscapeDataString(value!.Trim()));
             }
         }
         Add(IncludeCustomer, "includeCustomer", IncludeCustomerValue, "includeCustomerValue");

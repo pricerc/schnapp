@@ -11,7 +11,9 @@ public sealed class ClientSettings
     public string ApiBaseUrl { get; set; } = "http://127.0.0.1:5080";
 
     /// <summary>
-    /// Browser URL for the Schnapp web UI. When empty, <see cref="BrowseUrl"/> uses <see cref="ApiBaseUrl"/>.
+    /// Browser URL for the Schnapp web UI. When empty, <see cref="BrowseUrl"/>
+    /// opens the web UI beside a default API on port 5080 (same host, port 5081).
+    /// Set this when the UI is published somewhere else (reverse proxy, custom port).
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? WebUrl { get; set; }
@@ -25,7 +27,35 @@ public sealed class ClientSettings
             return web;
         }
 
-        return (ApiBaseUrl ?? "").Trim();
+        return WebUiFromApiBase((ApiBaseUrl ?? "").Trim());
+    }
+
+    /// <summary>
+    /// Default install pairs the API on port 5080 with the web UI on port 5081.
+    /// Other API addresses are left unchanged; set <see cref="WebUrl"/> for those.
+    /// </summary>
+    private static string WebUiFromApiBase(string api)
+    {
+        const int DefaultApiPort = 5080;
+        const int DefaultWebPort = 5081;
+
+        if (!Uri.TryCreate(api, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            || uri.Port != DefaultApiPort)
+        {
+            return api;
+        }
+
+        // Because the tray only stores the API address, "View Server…" would otherwise
+        // open the service. The web UI is the sibling listener on the next default port.
+        var builder = new UriBuilder(uri) { Port = DefaultWebPort };
+        var text = builder.Uri.AbsoluteUri;
+        if (uri.AbsolutePath == "/")
+        {
+            text = text.TrimEnd('/');
+        }
+
+        return text;
     }
 
     /// <summary>Last login identity (email, code, or name).</summary>

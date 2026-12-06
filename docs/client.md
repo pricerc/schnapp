@@ -22,7 +22,7 @@ Overrides: `settings.json` (`spoolDirectory`, …) or env such as `SCHNAPP_SPOOL
 
 ### Pre-configure Windows client (API / web URL)
 
-The tray client only needs **`apiBaseUrl`** (Schnapp API). The browser UI is separate.
+The tray client only needs **`apiBaseUrl`** (Schnapp API). The browser UI is separate. Tray **View Server…** opens `webUrl` when set; otherwise it opens the same host as a default API on port 5080, on the web UI port 5081. Set `webUrl` when the UI is not on that port.
 
 ```powershell
 # One-shot install against a QNAP appliance
