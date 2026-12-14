@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Schnapp.Client.Core.Capture;
+
 /// <summary>
 /// Platform screen capture. Targets may be combined in one tick.
 /// </summary>
@@ -36,6 +38,26 @@ public interface IScreenCapture
     /// Null when there is no window, it is this process, the root/desktop, or too small to be a real window.
     /// </summary>
     long? TryGetFocusedWindowId();
+
+    /// <summary>
+    /// Focused top-level window, including class, instance, process name, and title.
+    /// Null when there is no window, it is this process, the root/desktop, or too small to be a real window.
+    /// </summary>
+    FocusedWindow? TryGetFocusedWindow();
+
+    /// <summary>
+    /// Window to offer in Settings. The focused window when it is a foreign top-level window;
+    /// otherwise the next foreign window in the stacking order.
+    /// </summary>
+    FocusedWindow? TryGetSampleWindow();
+
+    /// <summary>Replaces the window-snapshot exclusion lists used by the next grab.</summary>
+    void SetWindowExclusions(IReadOnlyList<string>? programs, IReadOnlyList<string>? titles);
+
+    /// <summary>
+    /// Returns and clears the reason the last window target was omitted, or null.
+    /// </summary>
+    string? ConsumeWindowSkipReason();
 
     /// <summary>
     /// Captures enabled targets (any combination). Prefer bulk/raw-then-process so timestamps stay close.

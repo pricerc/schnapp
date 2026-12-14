@@ -61,6 +61,16 @@
             <CheckBox x:Name="CaptureWindowBox"
                       Content="Active window (uses scale/quality of the monitor it is on)"
                       IsCheckedChanged="OnCaptureTargetsChanged"/>
+            <TextBlock Text="Skip these programs (one name per line, for example Spotify)" TextWrapping="Wrap"/>
+            <TextBlock Opacity="0.7" TextWrapping="Wrap"
+                       Text="Windows matches the process name. Linux matches the window class, instance, or process. Full desktop and monitor shots are unchanged."/>
+            <TextBox x:Name="ExcludedProgramsBox" AcceptsReturn="True" Height="72"/>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock x:Name="FocusedWindowText" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520"/>
+              <Button Content="Add program" Click="OnAddFocusedProgram"/>
+            </StackPanel>
+            <TextBlock Text="Skip windows whose title contains (one phrase per line)" TextWrapping="Wrap"/>
+            <TextBox x:Name="ExcludedTitlesBox" AcceptsReturn="True" Height="72"/>
             <CheckBox x:Name="CaptureMonitorsBox"
                       Content="Monitors (separate images)"
                       ToolTip.Tip="If you have multiple monitors, you can choose which ones to capture. If none are checked, all monitors will be captured."

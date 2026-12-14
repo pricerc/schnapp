@@ -7,6 +7,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Schnapp.Client.Core.Capture;
 using Schnapp.Client.Linux.Services;
 
 using SixLabors.ImageSharp;
@@ -46,6 +47,22 @@ public sealed class ImageMagickScreenCapture : IScreenCapture
 
     /// <inheritdoc />
     public long? TryGetFocusedWindowId() => null;
+
+    /// <inheritdoc />
+    public FocusedWindow? TryGetFocusedWindow() => null;
+
+    /// <inheritdoc />
+    public FocusedWindow? TryGetSampleWindow() => null;
+
+    /// <inheritdoc />
+    public void SetWindowExclusions(IReadOnlyList<string>? programs, IReadOnlyList<string>? titles)
+    {
+        _ = programs;
+        _ = titles;
+    }
+
+    /// <inheritdoc />
+    public string? ConsumeWindowSkipReason() => null;
 
     /// <inheritdoc />
     /// <remarks>Only full-desktop via external tools; window/monitor flags are ignored.</remarks>
@@ -230,6 +247,25 @@ public sealed class CompositeScreenCapture : IScreenCapture, IDisposable
     /// <inheritdoc />
     public long? TryGetFocusedWindowId() =>
         _x11 is { IsAvailable: true } ? _x11.TryGetFocusedWindowId() : null;
+
+    /// <inheritdoc />
+    public FocusedWindow? TryGetFocusedWindow() =>
+        _x11 is { IsAvailable: true } ? _x11.TryGetFocusedWindow() : null;
+
+    /// <inheritdoc />
+    public FocusedWindow? TryGetSampleWindow() =>
+        _x11 is { IsAvailable: true } ? _x11.TryGetSampleWindow() : null;
+
+    /// <inheritdoc />
+    public void SetWindowExclusions(IReadOnlyList<string>? programs, IReadOnlyList<string>? titles)
+    {
+        _x11?.SetWindowExclusions(programs, titles);
+        _fallback.SetWindowExclusions(programs, titles);
+    }
+
+    /// <inheritdoc />
+    public string? ConsumeWindowSkipReason() =>
+        _x11 is { IsAvailable: true } ? _x11.ConsumeWindowSkipReason() : _fallback.ConsumeWindowSkipReason();
 
     /// <inheritdoc />
     public Task<IReadOnlyList<ScreenCaptureResult>> CaptureAsync(

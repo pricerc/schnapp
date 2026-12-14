@@ -2,8 +2,10 @@ namespace Schnapp.Client.Windows.Forms;
 
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Windows.Forms;
 
+using Schnapp.Client.Core.Capture;
 using Schnapp.Client.Core.Config;
 using Schnapp.Client.Windows.Capture;
 using Schnapp.Client.Windows.Services;
@@ -21,6 +23,9 @@ public partial class SettingsForm : Form
     private readonly IScreenCapture _capture;
     private readonly List<MonitorSettingsRow> _monitorRows = [];
     private MonitorSettingsRow? _desktopRow;
+    private TextBox _excludedProgramsBox = null!;
+    private TextBox _excludedTitlesBox = null!;
+    private Label _focusedWindowLabel = null!;
 
     /// <summary>
     /// Creates the settings dialog using the live capture backend for monitor enumeration.
@@ -29,6 +34,144 @@ public partial class SettingsForm : Form
     {
         _capture = capture ?? throw new ArgumentNullException(nameof(capture));
         InitializeComponent();
+        BuildExclusionPanel();
+    }
+
+    /// <summary>
+    /// Program and title lists, docked under the capture targets. The table above keeps the existing rows.
+    /// </summary>
+    private void BuildExclusionPanel()
+    {
+        var panel = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 208,
+            Padding = new Padding(8, 4, 8, 4)
+        };
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 5
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118F));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+
+        var programsLabel = new Label
+        {
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            Text = "Skip these programs (one name per line, e.g. Spotify)"
+        };
+        var titlesLabel = new Label
+        {
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            Text = "Skip windows whose title contains (one phrase per line)"
+        };
+        _excludedProgramsBox = new TextBox
+        {
+            Multiline = true,
+            ScrollBars = ScrollBars.Vertical,
+            Dock = DockStyle.Fill
+        };
+        _excludedTitlesBox = new TextBox
+        {
+            Multiline = true,
+            ScrollBars = ScrollBars.Vertical,
+            Dock = DockStyle.Fill
+        };
+        _focusedWindowLabel = new Label
+        {
+            AutoSize = false,
+            AutoEllipsis = true,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        var addButton = new Button
+        {
+            Text = "Add program",
+            Dock = DockStyle.Fill
+        };
+        addButton.Click += AddFocusedProgram_Click;
+
+        layout.Controls.Add(programsLabel, 0, 0);
+        layout.SetColumnSpan(programsLabel, 2);
+        layout.Controls.Add(_excludedProgramsBox, 0, 1);
+        layout.SetColumnSpan(_excludedProgramsBox, 2);
+        layout.Controls.Add(_focusedWindowLabel, 0, 2);
+        layout.Controls.Add(addButton, 1, 2);
+        layout.Controls.Add(titlesLabel, 0, 3);
+        layout.SetColumnSpan(titlesLabel, 2);
+        layout.Controls.Add(_excludedTitlesBox, 0, 4);
+        layout.SetColumnSpan(_excludedTitlesBox, 2);
+        panel.Controls.Add(layout);
+
+        CaptureLayout.Dock = DockStyle.Fill;
+        CaptureTab.AutoScroll = false;
+        CaptureTab.Controls.Add(panel);
+        ClientSize = new Size(Math.Max(ClientSize.Width, 504), 860);
+        MinimumSize = new Size(520, 720);
+    }
+
+    private void AddFocusedProgram_Click(object sender, EventArgs e)
+    {
+        var sample = ReadSampleWindow();
+        var name = sample == null ? null : sample.DisplayProgram;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        var lines = CaptureExclusion.NormalizePrograms(
+            CaptureExclusion.SplitLines(_excludedProgramsBox.Text ?? ""));
+        var label = CaptureExclusion.ProgramLabel(name);
+        var seen = false;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (string.Equals(lines[i], label, StringComparison.OrdinalIgnoreCase))
+            {
+                seen = true;
+                break;
+            }
+        }
+
+        if (!seen && label.Length > 0)
+        {
+            lines.Add(label);
+        }
+
+        _excludedProgramsBox.Text = CaptureExclusion.JoinLines(lines);
+    }
+
+    private FocusedWindow? ReadSampleWindow()
+    {
+        FocusedWindow? sample = null;
+        try
+        {
+            sample = _capture.TryGetSampleWindow();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Debug("Settings: focused window query failed: " + ex.Message);
+        }
+
+        if (sample == null || string.IsNullOrWhiteSpace(sample.DisplayProgram))
+        {
+            _focusedWindowLabel.Text = "No other window to add. Type a program name, such as Spotify.";
+            return null;
+        }
+
+        var title = (sample.Title ?? "").Trim();
+        _focusedWindowLabel.Text = title.Length == 0
+            ? "Add program: " + sample.DisplayProgram
+            : "Add program: " + sample.DisplayProgram + " — " + title;
+        return sample;
     }
 
     /// <inheritdoc />
@@ -60,6 +203,9 @@ public partial class SettingsForm : Form
         CaptureFullBox.Checked = s.CaptureFullDesktop;
         CaptureWindowBox.Checked = s.CaptureActiveWindow;
         CaptureMonitorsBox.Checked = s.CaptureMonitors;
+        _excludedProgramsBox.Text = CaptureExclusion.JoinLines(s.ExcludedPrograms);
+        _excludedTitlesBox.Text = CaptureExclusion.JoinLines(s.ExcludedWindowTitles);
+        ReadSampleWindow();
 
         CaptureFormatBox.Items.Clear();
         CaptureFormatBox.Items.Add("JPEG (default, small, lossy)");
@@ -201,6 +347,8 @@ public partial class SettingsForm : Form
         s.CaptureFullDesktop = CaptureFullBox.Checked;
         s.CaptureActiveWindow = CaptureWindowBox.Checked;
         s.CaptureMonitors = CaptureMonitorsBox.Checked;
+        s.ExcludedPrograms = CaptureExclusion.NormalizePrograms(CaptureExclusion.SplitLines(_excludedProgramsBox.Text));
+        s.ExcludedWindowTitles = CaptureExclusion.NormalizeTitles(CaptureExclusion.SplitLines(_excludedTitlesBox.Text));
         s.CaptureFormat = IndexToFormat(CaptureFormatBox.SelectedIndex);
         s.CaptureQuality = (int)QualityBox.Value;
         s.ApiBaseUrl = (ApiUrlBox.Text ?? "").Trim();

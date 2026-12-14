@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
+using Schnapp.Client.Core.Capture;
 using Schnapp.Client.Windows.Services;
 
 /// <summary>
@@ -22,6 +23,12 @@ using Schnapp.Client.Windows.Services;
 /// </remarks>
 public sealed class GdiScreenCapture : IScreenCapture, IDisposable
 {
+    private const uint GwHwndNext = 2;
+
+    private List<string> _excludedPrograms = new List<string>();
+    private List<string> _excludedTitles = new List<string>();
+    private string? _windowSkipReason;
+
     /// <inheritdoc />
     public bool IsAvailable => true;
 
@@ -82,26 +89,135 @@ public sealed class GdiScreenCapture : IScreenCapture, IDisposable
     /// <inheritdoc />
     public long? TryGetFocusedWindowId()
     {
+        var window = TryGetFocusedWindow();
+        return window == null ? (long?)null : window.Id;
+    }
+
+    /// <inheritdoc />
+    public FocusedWindow? TryGetFocusedWindow()
+    {
         var hwnd = GetForegroundWindow();
-        if (hwnd == IntPtr.Zero || IsOwnProcess(hwnd) || IsShellWindow(hwnd))
+        if (!IsSnapshotCandidate(hwnd))
         {
             return null;
         }
 
+        return BuildFocusedWindow(hwnd);
+    }
+
+    /// <inheritdoc />
+    public FocusedWindow? TryGetSampleWindow()
+    {
+        var focused = TryGetFocusedWindow();
+        if (focused != null && !string.IsNullOrEmpty(focused.DisplayProgram))
+        {
+            return focused;
+        }
+
+        var hwnd = GetForegroundWindow();
+        for (var i = 0; hwnd != IntPtr.Zero && i < 40; i++)
+        {
+            if (IsSnapshotCandidate(hwnd))
+            {
+                var window = BuildFocusedWindow(hwnd);
+                if (window != null && !string.IsNullOrEmpty(window.DisplayProgram))
+                {
+                    return window;
+                }
+            }
+
+            hwnd = GetWindow(hwnd, GwHwndNext);
+        }
+
+        return null;
+    }
+
+    /// <inheritdoc />
+    public void SetWindowExclusions(IReadOnlyList<string>? programs, IReadOnlyList<string>? titles)
+    {
+        _excludedPrograms = CaptureExclusion.NormalizePrograms(programs);
+        _excludedTitles = CaptureExclusion.NormalizeTitles(titles);
+    }
+
+    /// <inheritdoc />
+    public string? ConsumeWindowSkipReason()
+    {
+        var reason = _windowSkipReason;
+        _windowSkipReason = null;
+        return reason;
+    }
+
+    /// <summary>True when <paramref name="hwnd"/> is a foreign top-level window large enough to snapshot.</summary>
+    private static bool IsSnapshotCandidate(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || IsOwnProcess(hwnd) || IsShellWindow(hwnd))
+        {
+            return false;
+        }
+
         if (!GetWindowRect(hwnd, out var rect))
         {
-            return null;
+            return false;
         }
 
         var width = rect.Right - rect.Left;
         var height = rect.Bottom - rect.Top;
         // Because menus, tooltips, and thumbnail previews are not windows worth a snapshot.
-        if (width < 32 || height < 32)
+        return width >= 32 && height >= 32;
+    }
+
+    /// <summary>Process names and caption for <paramref name="hwnd"/>.</summary>
+    private static FocusedWindow BuildFocusedWindow(IntPtr hwnd)
+    {
+        var names = new List<string>();
+        string display;
+        CollectProgramNames(hwnd, names, out display);
+        var title = GetWindowTitle(hwnd);
+        return new FocusedWindow
         {
-            return null;
+            Id = hwnd.ToInt64(),
+            DisplayProgram = string.IsNullOrEmpty(display) ? null : display,
+            ProgramNames = names,
+            Title = string.IsNullOrEmpty(title) ? null : title
+        };
+    }
+
+    /// <summary>
+    /// Adds the owning process name. A Store app hosted in ApplicationFrameHost also adds the child process,
+    /// which is the name a user means by "program".
+    /// </summary>
+    private static void CollectProgramNames(IntPtr hwnd, List<string> names, out string display)
+    {
+        display = GetProcessName(hwnd);
+        if (display.Length > 0)
+        {
+            names.Add(display);
         }
 
-        return hwnd.ToInt64();
+        if (!string.Equals(display, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        string? hosted = null;
+        EnumChildWindows(hwnd, (child, state) =>
+        {
+            var childName = GetProcessName(child);
+            if (childName.Length == 0
+                || string.Equals(childName, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            hosted = childName;
+            return false;
+        }, IntPtr.Zero);
+
+        if (hosted != null && hosted.Length > 0)
+        {
+            display = hosted;
+            names.Add(hosted);
+        }
     }
 
     /// <summary>True when this process owns <paramref name="hwnd"/>.</summary>
@@ -155,6 +271,7 @@ public sealed class GdiScreenCapture : IScreenCapture, IDisposable
         IReadOnlyList<int>? monitorIndexes,
         CancellationToken ct)
     {
+        _windowSkipReason = null;
         var list = new List<ScreenCaptureResult>();
 
         if (captureWindow)
@@ -265,6 +382,13 @@ public sealed class GdiScreenCapture : IScreenCapture, IDisposable
         var height = rect.Bottom - rect.Top;
         if (width <= 0 || height <= 0)
         {
+            return null;
+        }
+
+        var identity = BuildFocusedWindow(hwnd);
+        if (CaptureExclusion.IsExcluded(identity, _excludedPrograms, _excludedTitles, out var skipReason))
+        {
+            _windowSkipReason = skipReason;
             return null;
         }
 
@@ -438,9 +562,21 @@ public sealed class GdiScreenCapture : IScreenCapture, IDisposable
         public int Bottom;
     }
 
+    /// <summary>EnumChildWindows callback.</summary>
+    private delegate bool EnumChildProc(IntPtr hwnd, IntPtr lParam);
+
     /// <summary>Returns the foreground window handle.</summary>
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    /// <summary>Walks the z-order. <c>GW_HWNDNEXT</c> is 2.</summary>
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    /// <summary>Invokes <paramref name="lpEnumFunc"/> for each child of <paramref name="hwnd"/>.</summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumChildWindows(IntPtr hwnd, EnumChildProc lpEnumFunc, IntPtr lParam);
 
     /// <summary>Gets the outer window rectangle in screen coordinates.</summary>
     [DllImport("user32.dll", SetLastError = true)]

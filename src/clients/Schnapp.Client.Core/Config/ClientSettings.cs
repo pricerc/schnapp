@@ -1,5 +1,7 @@
 namespace Schnapp.Client.Core.Config;
 
+using Schnapp.Client.Core.Capture;
+
 using Medo;
 
 /// <summary>
@@ -119,6 +121,17 @@ public sealed class ClientSettings
     public bool CaptureActiveWindow { get; set; }
 
     /// <summary>
+    /// Process or window-class names that must not be stored as a window snapshot.
+    /// Case-insensitive exact match. A trailing <c>.exe</c> is ignored.
+    /// </summary>
+    public List<string> ExcludedPrograms { get; set; } = [];
+
+    /// <summary>
+    /// Case-insensitive substrings of the focused window title. A match skips the window snapshot.
+    /// </summary>
+    public List<string> ExcludedWindowTitles { get; set; } = [];
+
+    /// <summary>
     /// Zero-based monitor indexes when <see cref="CaptureMonitors"/> is true.
     /// Empty = every connected monitor.
     /// </summary>
@@ -149,6 +162,8 @@ public sealed class ClientSettings
         }
 
         WindowFocusDwellSeconds = Clamp(WindowFocusDwellSeconds, 0, 3600);
+        ExcludedPrograms = CaptureExclusion.NormalizePrograms(ExcludedPrograms);
+        ExcludedWindowTitles = CaptureExclusion.NormalizeTitles(ExcludedWindowTitles);
 
         if (MonitorSettings != null)
         {

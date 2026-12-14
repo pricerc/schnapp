@@ -223,6 +223,7 @@ public sealed class CaptureService : IDisposable
         Interval = TimeSpan.FromSeconds(seconds);
         var dwellSeconds = ClientSettings.Clamp(settings.WindowFocusDwellSeconds, 0, 3600);
         _focusDwell = TimeSpan.FromSeconds(dwellSeconds);
+        _capture.SetWindowExclusions(settings.ExcludedPrograms, settings.ExcludedWindowTitles);
     }
 
     /// <summary>Builds the current tray status, applying pause / spool overlays.</summary>
@@ -686,19 +687,22 @@ public sealed class CaptureService : IDisposable
         IReadOnlyList<int>? monitorIndexes;
         if (windowOnly)
         {
-            long? current = null;
-            try
-            {
-                current = _capture.TryGetFocusedWindowId();
-            }
-            catch (Exception ex)
-            {
-                AppLog.Debug("Focus dwell: focused window query failed: " + ex.Message);
-            }
-
-            if (current != expectedWindowId || expectedWindowId == null || expectedWindowId.Value <= 0)
+            var current = TryReadFocusedWindow();
+            if (current == null || current.Id != expectedWindowId || expectedWindowId == null || expectedWindowId.Value <= 0)
             {
                 return false;
+            }
+
+            string? dwellSkip;
+            if (CaptureExclusion.IsExcluded(
+                current, settings.ExcludedPrograms, settings.ExcludedWindowTitles, out dwellSkip))
+            {
+                if (dwellSkip != null)
+                {
+                    AppLog.Info(dwellSkip);
+                }
+
+                return true;
             }
 
             if (_dwell.WasRecentlyCaptured(expectedWindowId.Value, DateTime.UtcNow))
@@ -718,10 +722,36 @@ public sealed class CaptureService : IDisposable
             SetStatus(TrayStatusLevel.Warning, "Capture targets", planError!);
             return false;
         }
-        else if (applyWindowDedupe && captureWindow && TrySkipRecentWindow(ref captureWindow)
-            && !captureWindow && !captureMonitors && !captureFull)
+        else
         {
-            return false;
+            string? exclusionReason;
+            if (CaptureExclusion.TrySuppressWindowTarget(
+                    TryReadFocusedWindow(),
+                    settings.ExcludedPrograms,
+                    settings.ExcludedWindowTitles,
+                    ref captureWindow,
+                    out exclusionReason)
+                && !captureWindow && !captureMonitors && !captureFull)
+            {
+                if (exclusionReason != null)
+                {
+                    AppLog.Info(exclusionReason);
+                    SetStatus(TrayStatusLevel.Info, "Skipped", exclusionReason);
+                }
+
+                return false;
+            }
+
+            if (!captureWindow && exclusionReason != null)
+            {
+                AppLog.Info(exclusionReason);
+            }
+
+            if (applyWindowDedupe && captureWindow && TrySkipRecentWindow(ref captureWindow)
+                && !captureWindow && !captureMonitors && !captureFull)
+            {
+                return false;
+            }
         }
 
         var modes = windowOnly
@@ -749,8 +779,24 @@ public sealed class CaptureService : IDisposable
             return false;
         }
 
+        var windowSkip = _capture.ConsumeWindowSkipReason();
+        if (windowSkip != null && windowSkip.Length > 0)
+        {
+            AppLog.Info(windowSkip);
+        }
+
         if (captures == null || captures.Count == 0)
         {
+            if (windowSkip != null && windowSkip.Length > 0)
+            {
+                if (!windowOnly)
+                {
+                    SetStatus(TrayStatusLevel.Info, "Skipped", windowSkip);
+                }
+
+                return windowOnly;
+            }
+
             if (windowOnly)
             {
                 AppLog.Info("Focus dwell: focused window could not be captured");
@@ -840,6 +886,20 @@ public sealed class CaptureService : IDisposable
 
         AppLog.Info("Capture result: queued=" + queued + " skipped=" + skipped);
         return windowOnly;
+    }
+
+    /// <summary>Focused window, or null when the query fails. Exclusion is applied by the caller.</summary>
+    private FocusedWindow? TryReadFocusedWindow()
+    {
+        try
+        {
+            return _capture.TryGetFocusedWindow();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Debug("Capture: focused window query failed: " + ex.Message);
+            return null;
+        }
     }
 
     /// <summary>
@@ -943,15 +1003,9 @@ public sealed class CaptureService : IDisposable
             return;
         }
 
-        long? id = null;
-        try
-        {
-            id = _capture.TryGetFocusedWindowId();
-        }
-        catch (Exception ex)
-        {
-            AppLog.Debug("Focus dwell: focused window query failed: " + ex.Message);
-        }
+        var focus = TryReadFocusedWindow();
+        var id = CaptureExclusion.EligibleWindowId(
+            focus, settings.ExcludedPrograms, settings.ExcludedWindowTitles);
 
         var now = DateTime.UtcNow;
         // Because a null id must still be observed so time on the desktop does not count toward the previous window.

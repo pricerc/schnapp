@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 
+using Schnapp.Client.Core.Capture;
 using Schnapp.Client.Core.Config;
 using Schnapp.Client.Linux.Capture;
 using Schnapp.Client.Linux.Services;
@@ -107,6 +108,9 @@ public partial class SettingsWindow : Window
         CaptureFullBox.IsChecked = s.CaptureFullDesktop;
         CaptureMonitorsBox.IsChecked = s.CaptureMonitors;
         CaptureWindowBox.IsChecked = s.CaptureActiveWindow;
+        ExcludedProgramsBox.Text = CaptureExclusion.JoinLines(s.ExcludedPrograms);
+        ExcludedTitlesBox.Text = CaptureExclusion.JoinLines(s.ExcludedWindowTitles);
+        RefreshFocusedSample();
         ApplyMonitorSelection(s);
         _desktopRow?.ApplyDesktopSettings(s.DesktopSettings);
         UpdateMonitorPickVisibility();
@@ -226,6 +230,8 @@ public partial class SettingsWindow : Window
         s.CaptureFullDesktop = CaptureFullBox.IsChecked == true;
         s.CaptureMonitors = CaptureMonitorsBox.IsChecked == true;
         s.CaptureActiveWindow = CaptureWindowBox.IsChecked == true;
+        s.ExcludedPrograms = CaptureExclusion.NormalizePrograms(CaptureExclusion.SplitLines(ExcludedProgramsBox.Text));
+        s.ExcludedWindowTitles = CaptureExclusion.NormalizeTitles(CaptureExclusion.SplitLines(ExcludedTitlesBox.Text));
         s.CaptureMonitorIndexes = ReadSelectedMonitors();
         s.MonitorSettings = ReadMonitorSettings();
         s.DesktopSettings = _desktopRow?.ReadDesktopSettings() ?? new DesktopCaptureSettings();
@@ -260,6 +266,62 @@ public partial class SettingsWindow : Window
     {
         var t = value?.Trim();
         return string.IsNullOrEmpty(t) ? null : t;
+    }
+
+    private void OnAddFocusedProgram(object? sender, RoutedEventArgs e)
+    {
+        var sample = ReadSampleWindow();
+        var name = sample?.DisplayProgram;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        var lines = CaptureExclusion.NormalizePrograms(CaptureExclusion.SplitLines(ExcludedProgramsBox.Text));
+        var label = CaptureExclusion.ProgramLabel(name);
+        if (label.Length > 0 && !lines.Exists(line => string.Equals(line, label, StringComparison.OrdinalIgnoreCase)))
+        {
+            lines.Add(label);
+        }
+
+        ExcludedProgramsBox.Text = CaptureExclusion.JoinLines(lines);
+    }
+
+    private void RefreshFocusedSample() => ReadSampleWindow();
+
+    private FocusedWindow? ReadSampleWindow()
+    {
+        FocusedWindow? sample = null;
+        if (X11Native.IsAvailable)
+        {
+            var cap = new X11ScreenCapture(_screenInfo);
+            try
+            {
+                sample = cap.TryGetSampleWindow();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Debug("Settings: focused window query failed: " + ex.Message);
+            }
+            finally
+            {
+                cap.Dispose();
+            }
+        }
+
+        if (sample == null || string.IsNullOrWhiteSpace(sample.DisplayProgram))
+        {
+            FocusedWindowText.Text = X11Native.IsAvailable
+                ? "No other window to add. Type a program name, such as Spotify."
+                : "Focused window is unavailable without an X11 display.";
+            return null;
+        }
+
+        var title = (sample.Title ?? "").Trim();
+        FocusedWindowText.Text = title.Length == 0
+            ? "Add program: " + sample.DisplayProgram
+            : "Add program: " + sample.DisplayProgram + " — " + title;
+        return sample;
     }
 
     private void OnClose(object? sender, RoutedEventArgs e) => Close();

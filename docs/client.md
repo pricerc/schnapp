@@ -60,6 +60,8 @@ Also: interval (min 15s), skip when screensaver is on (timer only), pause after 
 
 **Window focus snapshot** (`windowFocusDwellSeconds`, default 0 = off): while capture is running, one snapshot of a top-level window after it stays focused for that many seconds. A new focus session (leave and return) arms it again. Schnapp's own windows and the desktop/shell are skipped. The same screensaver and idle rules as the timer apply. If the interval timer also captured that window within 5 seconds, the extra window frame is skipped.
 
+**Skipped windows** (`excludedPrograms`, `excludedWindowTitles`): a window snapshot is omitted when the focused window matches. Program names match exactly, ignoring case and a trailing `.exe`. On Windows the name is the process name (a Store app hosted in `ApplicationFrameHost` uses the hosted process). On Linux the same entry matches the window class (`WM_CLASS`), the class instance, or `/proc/<pid>/comm`. Title entries are case-insensitive substrings of the caption (`_NET_WM_NAME` when the window sets it). The interval timer, Capture now, and the focus snapshot all honor the list. Full-desktop and per-monitor images are unchanged. When the window was the only target, that tick is a quiet skip.
+
 ### Output scale steps (`MonitorScaling`)
 
 Both trays share the same scale-step algorithm (duplicated under each client’s `Capture/MonitorScaling.cs`):

@@ -2,11 +2,14 @@ namespace Schnapp.Client.Linux.Capture;
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Schnapp.Client.Core.Capture;
 using Schnapp.Client.Linux.Services;
 
 using SixLabors.ImageSharp;
@@ -24,6 +27,25 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
     private readonly SemaphoreSlim _throttleGate = new(1, 1);
     private DateTime _lastCaptureStartUtc = DateTime.MinValue;
     private bool _disposed;
+    private List<string> _excludedPrograms = [];
+    private List<string> _excludedTitles = [];
+    private string? _windowSkipReason;
+
+    private readonly struct X11WindowIdentity
+    {
+        public X11WindowIdentity(string? title, string? className, string? instanceName, string? comm)
+        {
+            Title = title;
+            ClassName = className;
+            InstanceName = instanceName;
+            Comm = comm;
+        }
+
+        public string? Title { get; }
+        public string? ClassName { get; }
+        public string? InstanceName { get; }
+        public string? Comm { get; }
+    }
 
     private sealed class RawXImageCapture
     {
@@ -69,7 +91,10 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
     public double GetDesktopAutoScale() => _screenInfo.GetDesktopAutoScale();
 
     /// <inheritdoc />
-    public long? TryGetFocusedWindowId()
+    public long? TryGetFocusedWindowId() => TryGetFocusedWindow()?.Id;
+
+    /// <inheritdoc />
+    public FocusedWindow? TryGetFocusedWindow()
     {
         if (!X11Native.IsAvailable)
         {
@@ -78,9 +103,68 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
 
         var display = X11Native.Display;
         var windowId = GetActiveWindow(display, log: false);
-        if (windowId == IntPtr.Zero)
+        if (!IsSnapshotCandidate(display, windowId))
         {
             return null;
+        }
+
+        return BuildFocusedWindow(display, windowId);
+    }
+
+    /// <inheritdoc />
+    public FocusedWindow? TryGetSampleWindow()
+    {
+        var focused = TryGetFocusedWindow();
+        if (focused != null && !string.IsNullOrEmpty(focused.DisplayProgram))
+        {
+            return focused;
+        }
+
+        if (!X11Native.IsAvailable)
+        {
+            return null;
+        }
+
+        var display = X11Native.Display;
+        var ids = GetClientListStacking(display);
+        for (var i = ids.Count - 1; i >= 0; i--)
+        {
+            if (!IsSnapshotCandidate(display, ids[i]))
+            {
+                continue;
+            }
+
+            var window = BuildFocusedWindow(display, ids[i]);
+            if (!string.IsNullOrEmpty(window.DisplayProgram))
+            {
+                return window;
+            }
+        }
+
+        return null;
+    }
+
+    /// <inheritdoc />
+    public void SetWindowExclusions(IReadOnlyList<string>? programs, IReadOnlyList<string>? titles)
+    {
+        _excludedPrograms = CaptureExclusion.NormalizePrograms(programs);
+        _excludedTitles = CaptureExclusion.NormalizeTitles(titles);
+    }
+
+    /// <inheritdoc />
+    public string? ConsumeWindowSkipReason()
+    {
+        var reason = _windowSkipReason;
+        _windowSkipReason = null;
+        return reason;
+    }
+
+    /// <summary>True when <paramref name="windowId"/> is a foreign top-level window large enough to snapshot.</summary>
+    private static bool IsSnapshotCandidate(IntPtr display, IntPtr windowId)
+    {
+        if (display == IntPtr.Zero || windowId == IntPtr.Zero)
+        {
+            return false;
         }
 
         lock (X11Native.Sync)
@@ -90,7 +174,7 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
                 var root = X11Native.DefaultRootWindow(display);
                 if (windowId == root)
                 {
-                    return null;
+                    return false;
                 }
 
                 var attrs = new X11Native.XWindowAttributes();
@@ -98,22 +182,17 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
                     || attrs.width < 32
                     || attrs.height < 32)
                 {
-                    return null;
+                    return false;
                 }
 
-                if (IsOwnProcess(display, windowId))
-                {
-                    return null;
-                }
+                return !IsOwnProcess(display, windowId);
             }
             catch (Exception ex)
             {
-                AppLog.Debug("X11: TryGetFocusedWindowId: " + ex.Message);
-                return null;
+                AppLog.Debug("X11: IsSnapshotCandidate: " + ex.Message);
+                return false;
             }
         }
-
-        return windowId.ToInt64();
     }
 
     /// <summary>
@@ -122,37 +201,51 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
     /// </summary>
     private static bool IsOwnProcess(IntPtr display, IntPtr window)
     {
-        var atom = X11Native.XInternAtom(display, "_NET_WM_PID", false);
-        IntPtr prop = IntPtr.Zero;
-        var result = X11Native.XGetWindowProperty(
-            display,
-            window,
-            atom,
-            0,
-            1,
-            false,
-            IntPtr.Zero,
-            out _,
-            out var format,
-            out var nItems,
-            out _,
-            ref prop);
-        try
-        {
-            if (result != 0 || prop == IntPtr.Zero || nItems < 1 || format != 32)
-            {
-                return false;
-            }
+        var pid = TryGetWindowPid(display, window);
+        return pid > 0 && pid == Environment.ProcessId;
+    }
 
-            // Because a 32-bit CARDINAL is stored in a native long; the low 32 bits are the pid.
-            var pid = Marshal.ReadInt32(prop);
-            return pid > 0 && pid == Environment.ProcessId;
-        }
-        finally
+    /// <summary>Reads <c>_NET_WM_PID</c>. Zero when the window does not publish one.</summary>
+    private static int TryGetWindowPid(IntPtr display, IntPtr window)
+    {
+        if (display == IntPtr.Zero || window == IntPtr.Zero)
         {
-            if (prop != IntPtr.Zero)
+            return 0;
+        }
+
+        lock (X11Native.Sync)
+        {
+            var atom = X11Native.XInternAtom(display, "_NET_WM_PID", false);
+            IntPtr prop = IntPtr.Zero;
+            var result = X11Native.XGetWindowProperty(
+                display,
+                window,
+                atom,
+                0,
+                1,
+                false,
+                IntPtr.Zero,
+                out _,
+                out var format,
+                out var nItems,
+                out _,
+                ref prop);
+            try
             {
-                _ = X11Native.XFree(prop);
+                if (result != 0 || prop == IntPtr.Zero || nItems < 1 || format != 32)
+                {
+                    return 0;
+                }
+
+                // Because a 32-bit CARDINAL is stored in a native long; the low 32 bits are the pid.
+                return Marshal.ReadInt32(prop);
+            }
+            finally
+            {
+                if (prop != IntPtr.Zero)
+                {
+                    _ = X11Native.XFree(prop);
+                }
             }
         }
     }
@@ -210,6 +303,7 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
         CancellationToken ct)
     {
         AppLog.Debug("X11: CaptureAsync enter");
+        _windowSkipReason = null;
         if (_disposed)
         {
             AppLog.Debug("X11: disposed -> empty");
@@ -337,6 +431,13 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
             return;
         }
 
+        var identity = ReadWindowIdentity(display, windowId);
+        if (IsWindowExcluded(identity))
+        {
+            AppLog.Debug($"X11: active window 0x{windowId.ToInt64():x} excluded");
+            return;
+        }
+
         AppLog.Debug($"X11: active window=0x{windowId.ToInt64():x}");
         var raw = CaptureDrawableRaw(display, windowId, 0, 0, null, null);
         if (raw == null)
@@ -345,7 +446,8 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
             return;
         }
 
-        var (name, className) = GetWindowInfo(display, windowId);
+        var name = identity.Title;
+        var className = identity.ClassName;
         raw.CaptureType = "Window";
         raw.NativeWindowId = windowId.ToInt64();
         raw.WindowTitle = name;
@@ -588,65 +690,268 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
         return IntPtr.Zero;
     }
 
-    /// <summary>
-    /// Get the window title and class name for the specified X11 window.
-    /// </summary>
-    /// <param name="display">The X11 display pointer.</param>
-    /// <param name="window">The X11 window handle.</param>
-    /// <returns>A tuple containing the window title and class name, or null if unavailable.</returns>
-    private static (string? name, string? className) GetWindowInfo(IntPtr display, IntPtr window)
+    /// <summary>Title, class, instance, and process comm for <paramref name="window"/>.</summary>
+    private static X11WindowIdentity ReadWindowIdentity(IntPtr display, IntPtr window)
     {
         if (display == IntPtr.Zero || window == IntPtr.Zero)
         {
-
-            return (null, null);
+            return new X11WindowIdentity(null, null, null, null);
         }
 
-
+        var utf8 = ReadUtf8Name(display, window);
+        string? fetched = null;
+        string? className = null;
+        string? instanceName = null;
         lock (X11Native.Sync)
         {
             try
             {
                 IntPtr namePtr = IntPtr.Zero;
                 X11Native.XFetchName(display, window, ref namePtr);
-                string? name = namePtr != IntPtr.Zero ? Marshal.PtrToStringAnsi(namePtr) : null;
+                fetched = namePtr != IntPtr.Zero ? Marshal.PtrToStringAnsi(namePtr) : null;
                 if (namePtr != IntPtr.Zero)
                 {
                     _ = X11Native.XFree(namePtr);
                 }
 
-
                 var classHint = new X11Native.XClassHint();
                 if (X11Native.XGetClassHint(display, window, ref classHint) != 0)
                 {
-                    string? className = classHint.res_class != IntPtr.Zero
+                    className = classHint.res_class != IntPtr.Zero
                         ? Marshal.PtrToStringAnsi(classHint.res_class)
+                        : null;
+                    instanceName = classHint.res_name != IntPtr.Zero
+                        ? Marshal.PtrToStringAnsi(classHint.res_name)
                         : null;
                     if (classHint.res_name != IntPtr.Zero)
                     {
                         _ = X11Native.XFree(classHint.res_name);
                     }
 
-
                     if (classHint.res_class != IntPtr.Zero)
                     {
                         _ = X11Native.XFree(classHint.res_class);
                     }
-
-
-                    AppLog.Debug($"X11: GetWindowInfo title='{name}' class='{className}'");
-                    return (name, className);
                 }
-
-                AppLog.Debug($"X11: GetWindowInfo title='{name}' (no class hint)");
-                return (name, null);
             }
             catch (Exception ex)
             {
-                AppLog.Debug("X11: GetWindowInfo threw: " + ex.Message);
-                return (null, null);
+                AppLog.Debug("X11: ReadWindowIdentity threw: " + ex.Message);
             }
         }
+
+        var title = string.IsNullOrWhiteSpace(utf8) ? NullIfBlank(fetched) : utf8.Trim();
+        var comm = ReadComm(TryGetWindowPid(display, window));
+        return new X11WindowIdentity(title, NullIfBlank(className), NullIfBlank(instanceName), comm);
+    }
+
+    /// <summary>Builds the shared focused-window record from an X11 window id.</summary>
+    private static FocusedWindow BuildFocusedWindow(IntPtr display, IntPtr windowId)
+    {
+        var identity = ReadWindowIdentity(display, windowId);
+        var names = new List<string>();
+        AddName(names, identity.ClassName);
+        AddName(names, identity.InstanceName);
+        AddName(names, identity.Comm);
+        return new FocusedWindow
+        {
+            Id = windowId.ToInt64(),
+            DisplayProgram = identity.ClassName ?? identity.Comm ?? identity.InstanceName,
+            ProgramNames = names,
+            Title = identity.Title
+        };
+    }
+
+    /// <summary>Sets the skip reason when <paramref name="identity"/> matches the exclusion lists.</summary>
+    private bool IsWindowExcluded(X11WindowIdentity identity)
+    {
+        var names = new List<string>();
+        AddName(names, identity.ClassName);
+        AddName(names, identity.InstanceName);
+        AddName(names, identity.Comm);
+        if (!CaptureExclusion.IsExcluded(names, identity.Title, _excludedPrograms, _excludedTitles, out var reason))
+        {
+            return false;
+        }
+
+        _windowSkipReason = reason;
+        return true;
+    }
+
+    /// <summary>Reads <c>_NET_WM_NAME</c> as UTF-8. Null when the property is missing.</summary>
+    private static string? ReadUtf8Name(IntPtr display, IntPtr window)
+    {
+        lock (X11Native.Sync)
+        {
+            IntPtr prop = IntPtr.Zero;
+            try
+            {
+                var atom = X11Native.XInternAtom(display, "_NET_WM_NAME", false);
+                if (atom == IntPtr.Zero)
+                {
+                    return null;
+                }
+
+                var result = X11Native.XGetWindowProperty(
+                    display,
+                    window,
+                    atom,
+                    0,
+                    1024,
+                    false,
+                    IntPtr.Zero,
+                    out _,
+                    out var format,
+                    out var nItems,
+                    out _,
+                    ref prop);
+                if (result != 0 || prop == IntPtr.Zero || nItems == 0 || format != 8)
+                {
+                    return null;
+                }
+
+                var length = (int)Math.Min(nItems, 4096);
+                var bytes = new byte[length];
+                Marshal.Copy(prop, bytes, 0, length);
+                while (length > 0 && bytes[length - 1] == 0)
+                {
+                    length--;
+                }
+
+                if (length == 0)
+                {
+                    return null;
+                }
+
+                var text = Encoding.UTF8.GetString(bytes, 0, length).Trim();
+                return text.Length == 0 ? null : text;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Debug("X11: _NET_WM_NAME: " + ex.Message);
+                return null;
+            }
+            finally
+            {
+                if (prop != IntPtr.Zero)
+                {
+                    _ = X11Native.XFree(prop);
+                }
+            }
+        }
+    }
+
+    /// <summary>Reads <c>/proc/pid/comm</c>. Null when the process is gone or has no name.</summary>
+    private static string? ReadComm(int pid)
+    {
+        if (pid <= 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var text = File.ReadAllText("/proc/" + pid.ToString() + "/comm").Trim();
+            return text.Length == 0 ? null : text;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Debug("X11: comm read failed: " + ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Top-most window last, per <c>_NET_CLIENT_LIST_STACKING</c>.</summary>
+    private static List<IntPtr> GetClientListStacking(IntPtr display)
+    {
+        var ids = new List<IntPtr>();
+        if (display == IntPtr.Zero)
+        {
+            return ids;
+        }
+
+        lock (X11Native.Sync)
+        {
+            IntPtr prop = IntPtr.Zero;
+            try
+            {
+                var root = X11Native.DefaultRootWindow(display);
+                var atom = X11Native.XInternAtom(display, "_NET_CLIENT_LIST_STACKING", false);
+                var result = X11Native.XGetWindowProperty(
+                    display,
+                    root,
+                    atom,
+                    0,
+                    1024,
+                    false,
+                    X11Native.XA_WINDOW,
+                    out _,
+                    out var format,
+                    out var nItems,
+                    out _,
+                    ref prop);
+                if (result != 0 || prop == IntPtr.Zero || nItems == 0 || format != 32)
+                {
+                    return ids;
+                }
+
+                var count = (int)Math.Min(nItems, 1024);
+                for (var i = 0; i < count; i++)
+                {
+                    var id = Marshal.ReadIntPtr(prop, i * IntPtr.Size);
+                    if (id != IntPtr.Zero)
+                    {
+                        ids.Add(id);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Debug("X11: client list: " + ex.Message);
+            }
+            finally
+            {
+                if (prop != IntPtr.Zero)
+                {
+                    _ = X11Native.XFree(prop);
+                }
+            }
+        }
+
+        return ids;
+    }
+
+    private static void AddName(List<string> names, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return;
+        }
+
+        var text = value.Trim();
+        for (var i = 0; i < names.Count; i++)
+        {
+            if (string.Equals(names[i], text, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+
+        names.Add(text);
+    }
+
+    private static string? NullIfBlank(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        return value.Trim();
     }
 
     /// <summary>
