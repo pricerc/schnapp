@@ -37,31 +37,36 @@ public partial class SettingsForm : Form
         BuildExclusionPanel();
     }
 
-    /// <summary>
-    /// Program and title lists, docked under the capture targets. The table above keeps the existing rows.
-    /// </summary>
+    /// <summary>Program and title lists on their own Skip page, between Capture and Paths.</summary>
     private void BuildExclusionPanel()
     {
-        var panel = new Panel
+        var page = new TabPage
         {
-            Dock = DockStyle.Bottom,
-            Height = 208,
-            Padding = new Padding(8, 4, 8, 4)
+            Text = "Skip",
+            Padding = new Padding(8),
+            UseVisualStyleBackColor = true
         };
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
-            RowCount = 5
+            RowCount = 6
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
 
+        var intro = new Label
+        {
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            Text = "Matches the process name. A Store app hosted in ApplicationFrameHost uses the hosted process. Full desktop and monitor shots are unchanged."
+        };
         var programsLabel = new Label
         {
             AutoSize = true,
@@ -72,6 +77,7 @@ public partial class SettingsForm : Form
         {
             AutoSize = true,
             Dock = DockStyle.Fill,
+            Margin = new Padding(0, 8, 0, 0),
             Text = "Skip windows whose title contains (one phrase per line)"
         };
         _excludedProgramsBox = new TextBox
@@ -100,23 +106,20 @@ public partial class SettingsForm : Form
         };
         addButton.Click += AddFocusedProgram_Click;
 
-        layout.Controls.Add(programsLabel, 0, 0);
+        layout.Controls.Add(intro, 0, 0);
+        layout.SetColumnSpan(intro, 2);
+        layout.Controls.Add(programsLabel, 0, 1);
         layout.SetColumnSpan(programsLabel, 2);
-        layout.Controls.Add(_excludedProgramsBox, 0, 1);
+        layout.Controls.Add(_excludedProgramsBox, 0, 2);
         layout.SetColumnSpan(_excludedProgramsBox, 2);
-        layout.Controls.Add(_focusedWindowLabel, 0, 2);
-        layout.Controls.Add(addButton, 1, 2);
-        layout.Controls.Add(titlesLabel, 0, 3);
+        layout.Controls.Add(_focusedWindowLabel, 0, 3);
+        layout.Controls.Add(addButton, 1, 3);
+        layout.Controls.Add(titlesLabel, 0, 4);
         layout.SetColumnSpan(titlesLabel, 2);
-        layout.Controls.Add(_excludedTitlesBox, 0, 4);
+        layout.Controls.Add(_excludedTitlesBox, 0, 5);
         layout.SetColumnSpan(_excludedTitlesBox, 2);
-        panel.Controls.Add(layout);
-
-        CaptureLayout.Dock = DockStyle.Fill;
-        CaptureTab.AutoScroll = false;
-        CaptureTab.Controls.Add(panel);
-        ClientSize = new Size(Math.Max(ClientSize.Width, 504), 860);
-        MinimumSize = new Size(520, 720);
+        page.Controls.Add(layout);
+        Tabs.TabPages.Insert(1, page);
     }
 
     private void AddFocusedProgram_Click(object sender, EventArgs e)

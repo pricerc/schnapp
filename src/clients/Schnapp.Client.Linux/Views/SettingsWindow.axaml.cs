@@ -34,6 +34,7 @@ public partial class SettingsWindow : Window
     private void PositionNearTray(object? sender, EventArgs e)
     {
         Opened -= PositionNearTray;
+        RefreshFocusedSample();
         var screens = Screens.All;
         if (screens.Count == 0)
         {

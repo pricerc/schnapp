@@ -23,6 +23,46 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
 {
     private static readonly TimeSpan MinCaptureInterval = TimeSpan.FromSeconds(1);
 
+    /// <summary>XA_ATOM. Window-type properties are lists of atoms.</summary>
+    private static readonly IntPtr XaAtom = new(4);
+
+    /// <summary>
+    /// EWMH types that are chrome (panel, desktop, menu, notification), not an application window.
+    /// The tray click focuses xfce4-panel, which is a dock.
+    /// </summary>
+    private static readonly string[] ShellWindowTypes =
+    [
+        "_NET_WM_WINDOW_TYPE_DESKTOP",
+        "_NET_WM_WINDOW_TYPE_DOCK",
+        "_NET_WM_WINDOW_TYPE_TOOLBAR",
+        "_NET_WM_WINDOW_TYPE_MENU",
+        "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU",
+        "_NET_WM_WINDOW_TYPE_POPUP_MENU",
+        "_NET_WM_WINDOW_TYPE_NOTIFICATION",
+        "_NET_WM_WINDOW_TYPE_SPLASH",
+    ];
+
+    /// <summary>Panel and desktop class or instance names, when a window omits <c>_NET_WM_WINDOW_TYPE</c>.</summary>
+    private static readonly string[] ShellPrograms =
+    [
+        "xfce4-panel",
+        "xfdesktop",
+        "plank",
+        "tint2",
+        "polybar",
+        "lxpanel",
+        "mate-panel",
+        "gnome-shell",
+        "gnome-panel",
+        "plasmashell",
+        "budgie-panel",
+        "cairo-dock",
+        "latte-dock",
+        "waybar",
+        "snixembed",
+        "xfce4-notifyd",
+    ];
+
     private readonly IScreenInfoProvider _screenInfo;
     private readonly SemaphoreSlim _throttleGate = new(1, 1);
     private DateTime _lastCaptureStartUtc = DateTime.MinValue;
@@ -185,7 +225,7 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
                     return false;
                 }
 
-                return !IsOwnProcess(display, windowId);
+                return !IsOwnProcess(display, windowId) && !IsShellChrome(display, windowId);
             }
             catch (Exception ex)
             {
@@ -193,6 +233,132 @@ public sealed class X11ScreenCapture : IScreenCapture, IDisposable
                 return false;
             }
         }
+    }
+
+    /// <summary>
+    /// True for panels, the desktop, menus, and notifications.
+    /// A tray click leaves xfce4-panel focused, and that is not a program to add or snapshot.
+    /// </summary>
+    private static bool IsShellChrome(IntPtr display, IntPtr window)
+    {
+        if (display == IntPtr.Zero || window == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        lock (X11Native.Sync)
+        {
+            try
+            {
+                if (HasShellWindowType(display, window))
+                {
+                    return true;
+                }
+
+                var classHint = new X11Native.XClassHint();
+                if (X11Native.XGetClassHint(display, window, ref classHint) == 0)
+                {
+                    return false;
+                }
+
+                var instanceName = classHint.res_name != IntPtr.Zero
+                    ? Marshal.PtrToStringAnsi(classHint.res_name)
+                    : null;
+                var className = classHint.res_class != IntPtr.Zero
+                    ? Marshal.PtrToStringAnsi(classHint.res_class)
+                    : null;
+                if (classHint.res_name != IntPtr.Zero)
+                {
+                    _ = X11Native.XFree(classHint.res_name);
+                }
+
+                if (classHint.res_class != IntPtr.Zero)
+                {
+                    _ = X11Native.XFree(classHint.res_class);
+                }
+
+                return IsShellProgram(instanceName) || IsShellProgram(className);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Debug("X11: IsShellChrome: " + ex.Message);
+                return false;
+            }
+        }
+    }
+
+    /// <summary>True when <c>_NET_WM_WINDOW_TYPE</c> is a dock, desktop, menu, or notification.</summary>
+    private static bool HasShellWindowType(IntPtr display, IntPtr window)
+    {
+        var typeAtom = X11Native.XInternAtom(display, "_NET_WM_WINDOW_TYPE", false);
+        if (typeAtom == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        IntPtr prop = IntPtr.Zero;
+        var result = X11Native.XGetWindowProperty(
+            display,
+            window,
+            typeAtom,
+            0,
+            16,
+            false,
+            XaAtom,
+            out _,
+            out var format,
+            out var nItems,
+            out _,
+            ref prop);
+        try
+        {
+            if (result != 0 || prop == IntPtr.Zero || nItems == 0 || format != 32)
+            {
+                return false;
+            }
+
+            var count = (int)Math.Min(nItems, 16);
+            for (var i = 0; i < count; i++)
+            {
+                var atom = Marshal.ReadIntPtr(prop, i * IntPtr.Size);
+                for (var t = 0; t < ShellWindowTypes.Length; t++)
+                {
+                    var shell = X11Native.XInternAtom(display, ShellWindowTypes[t], true);
+                    if (shell != IntPtr.Zero && atom == shell)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+        finally
+        {
+            if (prop != IntPtr.Zero)
+            {
+                _ = X11Native.XFree(prop);
+            }
+        }
+    }
+
+    private static bool IsShellProgram(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        var text = name.Trim();
+        for (var i = 0; i < ShellPrograms.Length; i++)
+        {
+            if (string.Equals(text, ShellPrograms[i], StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
